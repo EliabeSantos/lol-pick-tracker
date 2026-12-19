@@ -20,6 +20,7 @@
     "core:test": ".venv/bin/python -m pytest core/tests",
     "core:lint": "cd core && ../.venv/bin/ruff check src tests && ../.venv/bin/ruff format --check src tests",
     "core:dev": ".venv/bin/python -m pick_tracker",
+    "core:build": "node scripts/run-core-build.mjs",
     "check": "npm run typecheck && npm run lint && npm run test && npm run core:lint && npm run core:test"
   },
   "devDependencies": {

@@ -27,6 +27,9 @@ dist-ssr/
 target/
 **/*.rs.bk
 
+# ---- PyInstaller (core packaging) ----
+build/
+
 # ---- Tauri ----
 apps/desktop/src-tauri/binaries/
 apps/desktop/src-tauri/gen/schemas/

@@ -118,6 +118,11 @@ jobs:
       - name: Frontend production build
         run: npm run build
 
+      # tauri-build validates bundle.externalBin at compile time, so the
+      # sidecar must exist before any cargo command on Windows.
+      - name: Build the Python core sidecar (PyInstaller)
+        run: npm run core:build
+
       - name: Rust check (Windows target)
         run: cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml
 
@@ -143,15 +148,53 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+
       - name: Install frontend dependencies
         run: npm ci
+
+      - name: Install Python core (venv + PyInstaller)
+        run: |
+          python -m venv .venv
+          .venv\Scripts\pip install -e "core[dev]"
+
+      # beforeBuildCommand also builds it; doing it explicitly keeps the
+      # failure visible in the log and guarantees the sidecar exists.
+      - name: Build the Python core sidecar (PyInstaller)
+        run: npm run core:build
 
       - name: Build installers (Tauri bundler)
         run: npx tauri build
         working-directory: apps/desktop
 
+      # Portable build: the app exe plus the core sidecar in one folder.
+      # They must sit in the same directory - that is where the shell looks
+      # for pick-tracker-core.exe.
+      - name: Package portable zip
+        shell: pwsh
+        run: |
+          $release = "apps/desktop/src-tauri/target/release"
+          $app = Get-ChildItem $release -Filter *.exe |
+            Where-Object { $_.Name -ne "pick-tracker-core.exe" } |
+            Select-Object -First 1
+          if (-not $app) { throw "application exe not found in $release" }
+          $stage = "portable"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item $app.FullName $stage
+          Copy-Item (Join-Path $release "pick-tracker-core.exe") $stage
+          Compress-Archive -Path "$stage/*" -DestinationPath "lol-pick-tracker-portable-win64.zip" -Force
+          Get-ChildItem $stage | Format-Table Name, Length
+
       - uses: actions/upload-artifact@v4
         with:
           name: windows-installers
           path: apps/desktop/src-tauri/target/release/bundle/**/*
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-portable
+          path: lol-pick-tracker-portable-win64.zip
           if-no-files-found: error

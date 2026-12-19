@@ -1,9 +1,17 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "comment": "Windows-only bundle overrides, merged on top of tauri.conf.json when building for Windows. Kept separate so Linux development configuration stays untouched.",
+  "comment": "Windows-only overrides, merged on top of tauri.conf.json when building for Windows. Kept separate so Linux development configuration stays untouched. Every key repeated here is listed in full on purpose: it keeps this file valid whether the platform merge is deep or shallow.",
+  "build": {
+    "beforeDevCommand": "npm run core:build && npm run dev",
+    "beforeBuildCommand": "npm run core:build && npm run build",
+    "devUrl": "http://localhost:5173",
+    "frontendDist": "../dist"
+  },
   "bundle": {
+    "active": true,
     "targets": ["nsis", "msi"],
     "icon": ["icons/icon.ico"],
+    "externalBin": ["binaries/pick-tracker-core"],
     "windows": {
       "webviewInstallMode": {
         "type": "downloadBootstrapper"

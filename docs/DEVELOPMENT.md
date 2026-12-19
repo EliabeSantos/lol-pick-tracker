@@ -146,14 +146,29 @@ tests mock only the IPC boundary (`services/coreClient`), never the database.
 ### Python core (PyInstaller)
 
 ```bash
-.venv/bin/pip install -e "core[packaging]"
-.venv/bin/pyinstaller --noconfirm core/packaging/pick-tracker-core.spec
-# → core/dist/pick-tracker-core/  (onedir bundle, one-file entry point)
+npm run core:build              # builds the sidecar (any OS, resolves .venv itself)
+npm run core:build -- --force   # ignore the staleness check
 ```
 
-Copy the resulting executable next to the desktop binary as
-`pick-tracker-core.exe` (Windows) — the Rust side picks it up automatically
-(see `resolve_command()` in `src-tauri/src/core_process.rs`).
+`scripts/build_core.py` does three things:
+
+1. builds `core/dist/pick-tracker-core[.exe]` from
+   `core/packaging/pick-tracker-core.spec` — a **one-file, console** binary
+   (stdout *is* the IPC protocol, stderr carries the structured logs, so it must
+   never be windowed);
+2. copies it to
+   `apps/desktop/src-tauri/binaries/pick-tracker-core-<target-triple>[.exe]`,
+   the exact name Tauri's `bundle.externalBin` resolves;
+3. skips everything when the sidecar is newer than every `.py`/`.spec` source,
+   so calling it before each dev/build run costs milliseconds.
+
+`pyinstaller` comes with the `dev` extra (`pip install -e "core[dev]"`).
+
+> **Windows:** `tauri-build` validates `bundle.externalBin` while compiling, so
+> the sidecar must exist before *any* `cargo`/`tauri` command there.
+> `npm run tauri:dev` and `npm run tauri:build` build it automatically through
+> `beforeDevCommand`/`beforeBuildCommand`; a raw `cargo test` needs
+> `npm run core:build` first (CI does exactly that).
 
 ### Windows desktop app (must be built on Windows)
 
@@ -165,19 +180,30 @@ npm install
 python -m venv .venv
 .venv\Scripts\pip install -e "core[dev]"
 
-# build
-npm run build
-npm run tauri:build        # produces NSIS + MSI installers under
-                           # apps/desktop/src-tauri/target/release/bundle/
+# dev / build
+npm run tauri:dev               # builds the core sidecar, then launches
+npm run tauri:build             # → NSIS + MSI under
+                                #   apps/desktop/src-tauri/target/release/bundle/
 ```
+
+`npm run tauri:build` produces:
+
+| Output | What it is |
+| --- | --- |
+| `bundle/nsis/…-setup.exe` | per-user installer (recommended) |
+| `bundle/msi/…-x64.msi` | MSI installer |
+| `target/release/lol-pick-tracker.exe` + `pick-tracker-core.exe` | portable pair — both files must sit in the **same folder**, that is where the shell looks for the core |
 
 Windows-specific bundle settings live in
 `apps/desktop/src-tauri/tauri.windows.conf.json` (NSIS/MSI targets, `.ico`,
-WebView2 bootstrapper, per-user install) and are merged automatically when
-building for Windows — Linux development config stays untouched.
+WebView2 bootstrapper, per-user install, `externalBin`, and the core build
+hook) and are merged automatically when building for Windows — Linux
+development config stays untouched.
 
 **Cross-compiling from WSL is not supported** for this stack (WebKitGTK vs
-WebView2, MSVC toolchain). Build on Windows or in a Windows CI runner.
+WebView2, MSVC toolchain). Build on Windows, or let the `windows-bundle` CI
+job do it (manual dispatch → `windows-installers` + `windows-portable`
+artifacts).
 
 ## CI
 

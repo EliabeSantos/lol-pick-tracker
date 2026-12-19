@@ -11,6 +11,7 @@
     "test:watch": "vitest",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
+    "core:build": "node ../../scripts/run-core-build.mjs",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build"
   },

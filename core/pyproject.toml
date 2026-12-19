@@ -23,6 +23,7 @@ dependencies = [
 dev = [
     "pytest>=8.3",
     "ruff>=0.9",
+    "pyinstaller>=6.11",
 ]
 packaging = [
     "pyinstaller>=6.11",

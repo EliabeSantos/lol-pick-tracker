@@ -60,9 +60,16 @@ python -m venv .venv
 .venv\Scripts\pip install -e "core[dev]"
 
 npm run check                        # ruff + pytest + eslint + tsc + vitest
-npm run tauri:dev                    # development run
-npm run tauri:build                  # NSIS/MSI installers (see docs/DEVELOPMENT.md)
+npm run tauri:dev                    # development run (builds the core sidecar first)
+npm run tauri:build                  # NSIS + MSI installers
 ```
+
+`npm run tauri:build` writes the installers to
+`apps/desktop/src-tauri/target/release/bundle/` and leaves a portable pair in
+`target/release/` — `lol-pick-tracker.exe` **plus** `pick-tracker-core.exe`,
+which must stay in the same folder. The sidecar is built by
+`npm run core:build` (PyInstaller); it runs automatically before every
+`tauri:dev`/`tauri:build` on Windows.
 
 > Run the app **natively on Windows** to detect the League client. The lockfile
 > is readable from WSL too, but the LCU API only binds to the Windows loopback,
