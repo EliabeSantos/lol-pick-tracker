@@ -133,7 +133,9 @@ class Core:
         try:
             self.ingest([event])
         except Exception:
-            logger.exception("collector event could not be persisted", extra={"event_type": event.type})
+            logger.exception(
+                "collector event could not be persisted", extra={"event_type": event.type}
+            )
 
     # -- internals ----------------------------------------------------------
     @property

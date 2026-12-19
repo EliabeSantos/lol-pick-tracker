@@ -138,10 +138,13 @@ class TestUnavailableClients:
         with pytest.raises(IntegrationUnavailable, match="not implemented"):
             client.get_match("EUW1-1")
 
-    def test_lcu_client_reports_unavailable(self):
-        client = create_lcu_client()
+    def test_lcu_factory_builds_the_read_only_local_client(self):
+        assert isinstance(create_lcu_client(), lcu.LocalLcuClient)
+
+    def test_lcu_client_reports_unavailable_without_a_lockfile(self, tmp_path: Path):
+        client = lcu.LocalLcuClient(tmp_path / "missing-lockfile")
         assert client.is_available() is False
-        with pytest.raises(IntegrationUnavailable, match="not implemented"):
+        with pytest.raises(IntegrationUnavailable, match="League client is not running"):
             client.champ_select_session()
 
     def test_riot_config_from_env(self, monkeypatch):

@@ -31,9 +31,9 @@ import ssl
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol, runtime_checkable
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
-from typing import Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict
 

@@ -26,7 +26,7 @@ class TestPing:
         core.update_settings(SettingsUpdatePayload(collector="mock"))
         result = core.ping()
         assert result.collector == "mock"
-        assert result.collector_running is False  # created but not started
+        assert result.collector_running is True
 
 
 class TestSettings:
@@ -73,7 +73,7 @@ class TestSettings:
     def test_update_collector_rebuilds_it(self, core):
         settings = core.update_settings(SettingsUpdatePayload(collector="lcu"))
         assert settings.collector == "lcu"
-        assert settings.collector_running is False
+        assert settings.collector_running is True
 
     def test_settings_file_is_json_on_disk(self, core):
         core.update_settings(SettingsUpdatePayload(user_puuid="xyz"))

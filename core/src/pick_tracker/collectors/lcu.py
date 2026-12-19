@@ -80,7 +80,9 @@ class LcuCollector(Collector):
                 self._session_id = None
                 self._observed.clear()
                 if phase in {"InProgress", "PreEndOfGame", "EndOfGame"}:
-                    self._detail = "partida em andamento; detecção disponível na seleção de campeões"
+                    self._detail = (
+                        "partida em andamento; detecção disponível na seleção de campeões"
+                    )
                 elif phase is None:
                     self._detail = "fase do League indisponível; aguardando o cliente"
                 else:
