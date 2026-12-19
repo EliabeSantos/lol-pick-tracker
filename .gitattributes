@@ -1,0 +1,14 @@
+# Normalise line endings: LF in the repository, native on checkout.
+* text=auto
+
+# Binary assets
+*.png binary
+*.ico binary
+*.icns binary
+*.jpg binary
+*.webp binary
+*.pdf binary
+
+# Lock files are generated but must stay byte-identical
+package-lock.json -text
+Cargo.lock -text

@@ -6,7 +6,9 @@ import json
 
 from pick_tracker.config import CoreConfig
 from pick_tracker.domain.events import MatchCompleted, MatchDiscovered, SwapRequestDetected
+from pick_tracker.integrations.lcu import LcuConnectionProbe
 from pick_tracker.ipc.payloads import MatchesListPayload, SettingsUpdatePayload
+from pick_tracker.services import core as core_module
 from pick_tracker.services.core import Core
 from pick_tracker.services.settings_store import DEFAULT_SETTINGS, SettingsStore
 
@@ -35,6 +37,22 @@ class TestSettings:
         assert settings.data_dir
         assert settings.db_path.endswith(".db")
         assert settings.lcu.running is False
+
+    def test_settings_report_a_detected_league_client(self, core, monkeypatch):
+        """A running client (as seen by the probe) must surface in settings."""
+        monkeypatch.setattr(
+            core_module,
+            "probe_lockfile",
+            lambda: LcuConnectionProbe(
+                lockfile_path="/mnt/c/Riot Games/League of Legends/lockfile",
+                lockfile_found=True,
+                running=True,
+            ),
+        )
+        lcu = core.get_settings().lcu
+        assert lcu.running is True
+        assert lcu.lockfile_found is True
+        assert lcu.lockfile_path.endswith("lockfile")
 
     def test_update_user_puuid_persists(self, core):
         core.update_settings(SettingsUpdatePayload(user_puuid="abc123"))

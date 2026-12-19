@@ -11,6 +11,8 @@ from sqlalchemy.orm import Session
 from pick_tracker.config import CoreConfig
 from pick_tracker.database import build_engine, init_database, session_scope
 from pick_tracker.database.models import Match, Player, SwapRequest
+from pick_tracker.integrations.lcu import LcuConnectionProbe
+from pick_tracker.services import core as core_module
 from pick_tracker.services.core import Core
 
 BASE_TIME = datetime(2026, 5, 1, 18, 0, tzinfo=UTC)
@@ -38,6 +40,23 @@ def core(tmp_path: Path) -> Core:
     instance = Core(CoreConfig(data_dir=tmp_path / "data"))
     yield instance
     instance.close()
+
+
+@pytest.fixture(autouse=True)
+def isolated_lcu_probe(monkeypatch) -> None:
+    """Pin the lockfile probe so the suite is hermetic.
+
+    The real probe scans for a League client; on a dev machine that client may
+    actually be running, which would make ``get_settings()`` non-deterministic.
+    Detection itself is covered by ``tests/test_integrations.py``.
+    """
+    monkeypatch.setattr(
+        core_module,
+        "probe_lockfile",
+        lambda: LcuConnectionProbe(
+            lockfile_path="(not configured)", lockfile_found=False, running=False
+        ),
+    )
 
 
 def make_match(

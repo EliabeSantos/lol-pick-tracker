@@ -195,6 +195,8 @@ WebView2, MSVC toolchain). Build on Windows or in a Windows CI runner.
 | --- | --- |
 | `tauri dev` fails on `webkit2gtk` | install the apt packages above |
 | Window opens, cards show an error | check the terminal: the Python core failed to start; ensure `.venv` exists or set `PICK_TRACKER_CORE_CMD` |
+| Settings says *League client not detected* under WSL | the client must be running: the lockfile only exists while it is. Detection reads `/mnt/c/Riot Games/League of Legends/lockfile`; set `LCU_LOCKFILE` if your install lives elsewhere |
+| Settings *is* detected but champ-select data never appears | expected under WSL: the LCU API binds to the Windows loopback only, so run the app natively on Windows (see `docs/RIOT_COMPLIANCE.md`) |
 | `beforeDevCommand` port conflict | Vite uses port 5173 with `strictPort`; free it or stop a previous dev server |
 | `sudo: a password is required` in automation | run `sudo -v` once in your own terminal; the shell tool here has no TTY |
 | Tests fail after changing models | run `ruff format src tests`, then `python -m pytest` |

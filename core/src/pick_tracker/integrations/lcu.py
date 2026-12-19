@@ -2,10 +2,11 @@
 
 What is implemented
 -------------------
-* Lockfile parsing: when the League client runs it writes ``lockfile`` next to
+* Lockfile discovery: when the League client runs it writes ``lockfile`` next to
   the game installation with the content ``LeagueClient:<pid>:<port>:<password>:<protocol>``.
   Reading it is a plain local file read - no network traffic, no memory
-  reading, no packet interception.
+  reading, no packet interception.  Install roots are probed on Windows and,
+  for development, on Windows drives mounted under ``/mnt`` inside WSL.
 * :func:`probe_lockfile` powers the "League client connection" indicator in the
   Settings page.
 
@@ -13,6 +14,10 @@ What is deliberately NOT implemented
 ------------------------------------
 * Authentication against the LCU REST/WebSocket endpoints.
 * Champion-select session monitoring and swap-request detection.
+
+Note: the LCU API binds to the **Windows loopback only**, so it is reachable
+from a natively running Windows build - not from WSL2's NAT network.  See
+``docs/RIOT_COMPLIANCE.md``.
 
 The LCU API is an *unofficially supported* local interface: endpoints and
 event names can change between patches, and Riot provides no stability
@@ -33,6 +38,8 @@ from pydantic import BaseModel, ConfigDict
 from pick_tracker.integrations.base import IntegrationError, IntegrationUnavailable
 
 __all__ = [
+    "RIOT_INSTALL_PARTS",
+    "WSL_MOUNT_ROOT",
     "LcuClient",
     "LcuConnectionInfo",
     "LcuConnectionProbe",
@@ -55,6 +62,12 @@ class LcuConnectionInfo(BaseModel):
 
     @property
     def base_url(self) -> str:
+        """Loopback base URL of the LCU API.
+
+        The client binds to ``127.0.0.1`` on Windows only: from WSL2 (NAT
+        networking) this address is *not* the Windows loopback and the
+        connection is refused.  Run the app natively on Windows to use it.
+        """
         return f"{self.protocol}://127.0.0.1:{self.port}"
 
 
@@ -75,19 +88,87 @@ def parse_lockfile(content: str) -> LcuConnectionInfo:
     return LcuConnectionInfo(pid=pid, port=port, password=parts[3], protocol=parts[4])
 
 
-def default_lockfile_path() -> Path | None:
-    """Best-effort default lockfile location.
+#: Install folder Riot's own launcher creates (``...\Riot Games\League of Legends``).
+RIOT_INSTALL_PARTS = ("Riot Games", "League of Legends")
 
-    ``LCU_LOCKFILE`` always wins.  A default Windows install path is used on
-    Windows (overridable, not machine-specific); other platforms have no
-    League client, so ``None`` is returned unless the variable is set.
+#: Where WSL auto-mounts Windows drives (``/mnt/c``, ``/mnt/d``, ...).
+#: Module-level so tests can point it at a temporary directory.
+WSL_MOUNT_ROOT = Path("/mnt")
+
+
+def _windows_candidates() -> list[Path]:
+    """Lockfile locations on a Windows install, most likely first.
+
+    Reads only well-known install roots and environment variables - never a
+    machine-specific path.
+    """
+    roots: list[Path] = []
+    for variable in ("PROGRAMFILES", "PROGRAMFILES(X86)"):
+        value = os.environ.get(variable)
+        if value:
+            roots.append(Path(value))
+    # Riot's launcher default for a fresh install today.
+    # (os.environ is case-insensitive on Windows, so the capitalised name works.)
+    system_drive = os.environ.get("SYSTEMDRIVE", "C:")
+    roots.append(Path(system_drive + "\\"))
+
+    candidates: list[Path] = []
+    for root in roots:
+        candidate = root.joinpath(*RIOT_INSTALL_PARTS, "lockfile")
+        if candidate not in candidates:
+            candidates.append(candidate)
+    return candidates
+
+
+def _wsl_candidates() -> list[Path]:
+    """Lockfile locations on Windows drives mounted inside WSL.
+
+    WSL cannot reach the LCU API (it only binds to the Windows loopback), but
+    reading the lockfile over ``/mnt/<drive>`` is a plain local file read and
+    lets the Settings indicator report the client honestly during development.
+    """
+    try:
+        drives = sorted(entry for entry in WSL_MOUNT_ROOT.iterdir() if entry.is_dir())
+    except OSError:
+        return []
+    return [drive.joinpath(*RIOT_INSTALL_PARTS, "lockfile") for drive in drives]
+
+
+def default_lockfile_path() -> Path | None:
+    """Best-effort lockfile location.
+
+    Resolution order:
+
+    1. ``LCU_LOCKFILE`` always wins;
+    2. on Windows, the first existing install root (Program Files, then the
+       Riot launcher default ``<SystemDrive>\\Riot Games\\League of Legends``);
+    3. elsewhere, a Windows drive mounted under ``/mnt`` (WSL) - so a dev run
+       inside WSL still detects the client;
+    4. if the client is not running the lockfile is gone, but an existing
+       *install* directory is still reported so Settings can show a concrete
+       path instead of ``(not configured)``.
+
+    Returns ``None`` only when no install could be located at all.
     """
     override = os.environ.get("LCU_LOCKFILE")
     if override:
         return Path(override).expanduser()
-    if sys.platform == "win32":
-        program_files = os.environ.get("PROGRAMFILES", r"C:\Program Files")
-        return Path(program_files) / "Riot Games" / "League of Legends" / "lockfile"
+
+    on_windows = sys.platform == "win32"
+    candidates = _windows_candidates() if on_windows else _wsl_candidates()
+    if not candidates:
+        return None
+
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+
+    # Nothing running: still report where it would be.
+    if on_windows:
+        return candidates[-1]
+    for candidate in candidates:
+        if candidate.parent.exists():
+            return candidate
     return None
 
 

@@ -13,6 +13,7 @@ from pick_tracker.integrations import (
     create_lcu_client,
     create_riot_client,
     default_lockfile_path,
+    lcu,
     parse_lockfile,
     probe_lockfile,
 )
@@ -63,6 +64,65 @@ class TestLockfile:
     def test_default_path_env_override(self, monkeypatch, tmp_path: Path):
         monkeypatch.setenv("LCU_LOCKFILE", str(tmp_path / "custom.lockfile"))
         assert default_lockfile_path() == tmp_path / "custom.lockfile"
+
+    def test_default_path_prefers_existing_windows_install(self, monkeypatch, tmp_path: Path):
+        monkeypatch.setattr("sys.platform", "win32")
+        monkeypatch.delenv("LCU_LOCKFILE", raising=False)
+        program_files = tmp_path / "Program Files"
+        install = program_files / "Riot Games" / "League of Legends"
+        install.mkdir(parents=True)
+        (install / "lockfile").write_text("LeagueClient:1:2:pw:https", encoding="utf-8")
+        monkeypatch.setenv("PROGRAMFILES", str(program_files))
+        monkeypatch.setenv("PROGRAMFILES(X86)", str(tmp_path / "x86"))
+        monkeypatch.delenv("SystemDrive", raising=False)
+
+        assert default_lockfile_path() == install / "lockfile"
+        assert probe_lockfile().running is True
+
+    def test_default_path_windows_falls_back_to_expected_location(self, monkeypatch):
+        monkeypatch.setattr("sys.platform", "win32")
+        for variable in ("LCU_LOCKFILE", "PROGRAMFILES", "PROGRAMFILES(X86)", "SystemDrive"):
+            monkeypatch.delenv(variable, raising=False)
+
+        path = default_lockfile_path()
+        assert path is not None
+        assert path.name == "lockfile"
+        assert path.parts[-3:-1] == ("Riot Games", "League of Legends")
+
+    def test_default_path_scans_wsl_mounted_drives(self, monkeypatch, tmp_path: Path):
+        # Force the non-Windows branch so this test behaves the same on CI.
+        monkeypatch.setattr("sys.platform", "linux")
+        install = tmp_path / "c" / "Riot Games" / "League of Legends"
+        install.mkdir(parents=True)
+        (install / "lockfile").write_text("LeagueClient:7:8:pw:https", encoding="utf-8")
+        (tmp_path / "d").mkdir()
+        monkeypatch.delenv("LCU_LOCKFILE", raising=False)
+        monkeypatch.setattr(lcu, "WSL_MOUNT_ROOT", tmp_path)
+
+        assert default_lockfile_path() == install / "lockfile"
+        assert probe_lockfile().running is True
+
+    def test_default_path_reports_install_when_client_is_closed(self, monkeypatch, tmp_path: Path):
+        monkeypatch.setattr("sys.platform", "linux")
+        install = tmp_path / "c" / "Riot Games" / "League of Legends"
+        install.mkdir(parents=True)  # installed, but no lockfile -> not running
+        monkeypatch.delenv("LCU_LOCKFILE", raising=False)
+        monkeypatch.setattr(lcu, "WSL_MOUNT_ROOT", tmp_path)
+
+        assert default_lockfile_path() == install / "lockfile"
+        probe = probe_lockfile()
+        assert probe.lockfile_found is False
+        assert probe.running is False
+
+    def test_default_path_none_without_any_windows_install(self, monkeypatch, tmp_path: Path):
+        monkeypatch.setattr("sys.platform", "linux")
+        monkeypatch.delenv("LCU_LOCKFILE", raising=False)
+        monkeypatch.setattr(lcu, "WSL_MOUNT_ROOT", tmp_path)  # empty mount root
+
+        assert default_lockfile_path() is None
+        probe = probe_lockfile()
+        assert probe.lockfile_path == "(not configured)"
+        assert probe.running is False
 
 
 class TestUnavailableClients:

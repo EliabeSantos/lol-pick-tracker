@@ -44,7 +44,7 @@ def find_window(root, needle: str):
 
 def main() -> int:
     args = sys.argv[1:]
-    out_path = "/tmp/opencode/shot.png"
+    out_path = "screenshot.png"
     needle = "LoL Pick Tracker"
     clicks: list[tuple[int, int]] = []
 

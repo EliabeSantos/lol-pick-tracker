@@ -41,6 +41,15 @@ It **will**:
 Keeping them separate matters: they have different auth, availability and
 compliance profiles, and a failure in one must never block the other.
 
+> **WSL limitation (important).** The `lockfile` is a plain file, so it *can*
+> be read from WSL at `/mnt/c/Riot Games/League of Legends/lockfile` — that is
+> how the Settings indicator detects the client during Linux development. The
+> LCU **API**, however, binds to the Windows loopback only. WSL2 uses NAT
+> networking by default, so `127.0.0.1` inside WSL is the VM, not Windows, and
+> connections are refused. Champion-select monitoring therefore requires
+> running the app **natively on Windows** (or WSL2 mirrored networking, which
+> is not a supported configuration for this project).
+
 ## 3. Why detection is NOT implemented yet — open research questions
 
 Detecting *pick-order swap requests* specifically is **not a documented,
@@ -99,7 +108,7 @@ behaviour, and only then design the collector. Nothing is assumed today.
 | --- | --- | --- |
 | `parse_lockfile()` | parses `LeagueClient:<pid>:<port>:<password>:<protocol>` | `tests/test_integrations.py` |
 | `probe_lockfile()` | reports client running / not running / corrupt — **no network** | same |
-| `default_lockfile_path()` | `LCU_LOCKFILE` env override; Windows default install path; `None` elsewhere | same |
+| `default_lockfile_path()` | `LCU_LOCKFILE` env override; first existing Windows install root (Program Files, then the Riot launcher default); Windows drives mounted under `/mnt` when running inside WSL; `None` only when no install is found | same |
 | `UnavailableLcuClient` | `champ_select_session()` raises `IntegrationUnavailable` with a pointer to this doc | same |
 | `UnconfiguredRiotClient` | `get_match_ids()` / `get_match()` raise `IntegrationUnavailable` | same |
 | `LcuCollector` | starts in **passive mode**, emits nothing, reports `detail` honestly | `collectors/lcu.py` |
@@ -112,3 +121,4 @@ behaviour, and only then design the collector. Nothing is assumed today.
 | 2026-12-19 | Milestone 1: interfaces + lockfile probe only; no detection, no HTTP calls. Documented as research-gated. |
 | 2026-12-19 | Explicitly excluded: memory reading, packet interception, security bypass — permanently. |
 | 2026-12-19 | Win-rate/statistics features are computed solely from locally recorded data, independent of Riot availability. |
+| 2026-12-19 | Lockfile discovery also scans Windows drives mounted under `/mnt` so WSL dev runs detect the client honestly. LCU API access still requires a native Windows run (loopback only). |

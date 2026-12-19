@@ -46,7 +46,30 @@ lol-pick-tracker/
 └── .github/workflows/ci.yml
 ```
 
-## Quick start (Ubuntu / WSL2)
+## Quick start (Windows — target platform)
+
+Prerequisites: [Rust (rustup)](https://rustup.rs), Node.js 22+, Python 3.12+.
+WebView2 ships with Windows 10/11.
+
+```powershell
+git clone <repository-url>
+cd lol-pick-tracker
+
+npm install                          # frontend dependencies
+python -m venv .venv
+.venv\Scripts\pip install -e "core[dev]"
+
+npm run check                        # ruff + pytest + eslint + tsc + vitest
+npm run tauri:dev                    # development run
+npm run tauri:build                  # NSIS/MSI installers (see docs/DEVELOPMENT.md)
+```
+
+> Run the app **natively on Windows** to detect the League client. The lockfile
+> is readable from WSL too, but the LCU API only binds to the Windows loopback,
+> so champ-select data requires a Windows run — see
+> [`docs/RIOT_COMPLIANCE.md`](docs/RIOT_COMPLIANCE.md).
+
+## Quick start (Ubuntu / WSL2 — development)
 
 ```bash
 # 1. system packages for Tauri (once, needs sudo)
