@@ -89,6 +89,12 @@ export default function SettingsPage() {
               </span>
             </dd>
           </div>
+          {data.collector_detail && (
+            <div className="detail-list__row">
+              <dt>Collector status</dt>
+              <dd data-testid="collector-detail">{data.collector_detail}</dd>
+            </div>
+          )}
         </dl>
       </section>
 
@@ -143,11 +149,10 @@ export default function SettingsPage() {
           >
             <option value="none">Disabled</option>
             <option value="mock">Mock (scripted events, for testing)</option>
-            <option value="lcu">League client (passive — detection not implemented yet)</option>
+            <option value="lcu">League client (automatic swap detection)</option>
           </select>
           <small id="settings-collector-hint">
-            Detection of pick-order swap requests is not implemented yet; see
-            docs/RIOT_COMPLIANCE.md.
+            Reads swap requests during champion select and records observed responses. It will not accept or decline requests. See docs/RIOT_COMPLIANCE.md.
           </small>
         </div>
 

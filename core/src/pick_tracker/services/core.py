@@ -48,6 +48,7 @@ class Core:
         self._settings_store = SettingsStore(self.config.settings_path)
         self._settings = self._settings_store.load()
         self.collector: Collector = create_collector(self._settings.get("collector", "none"))
+        self.collector.start(self._on_collector_event)
         logger.info(
             "core ready",
             extra={
@@ -118,6 +119,7 @@ class Core:
         if collector_changed:
             self.collector.stop()
             self.collector = create_collector(self._settings["collector"])
+            self.collector.start(self._on_collector_event)
             logger.info("collector changed", extra={"collector": self._settings["collector"]})
         return self.get_settings()
 
@@ -126,6 +128,12 @@ class Core:
         """Persist events (used by collectors and tests)."""
         with session_scope(self.engine) as session:
             return EventIngestor(session).handle_all(events)
+
+    def _on_collector_event(self, event: CoreEvent) -> None:
+        try:
+            self.ingest([event])
+        except Exception:
+            logger.exception("collector event could not be persisted", extra={"event_type": event.type})
 
     # -- internals ----------------------------------------------------------
     @property
@@ -142,6 +150,7 @@ class Core:
             user_puuid=self._user_puuid,
             collector=status.name,
             collector_running=status.running,
+            collector_detail=status.detail,
             lcu=LcuStatus(
                 lockfile_path=probe.lockfile_path,
                 lockfile_found=probe.lockfile_found,

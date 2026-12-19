@@ -110,4 +110,5 @@ class AppSettings(_Dto):
     user_puuid: str | None
     collector: str
     collector_running: bool
+    collector_detail: str | None = None
     lcu: LcuStatus

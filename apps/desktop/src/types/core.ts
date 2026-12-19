@@ -98,6 +98,7 @@ export interface AppSettings {
   user_puuid: string | null
   collector: string
   collector_running: boolean
+  collector_detail?: string | null
   lcu: LcuStatus
 }
 

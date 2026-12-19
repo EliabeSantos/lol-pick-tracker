@@ -9,11 +9,8 @@ What is implemented
   for development, on Windows drives mounted under ``/mnt`` inside WSL.
 * :func:`probe_lockfile` powers the "League client connection" indicator in the
   Settings page.
-
-What is deliberately NOT implemented
-------------------------------------
-* Authentication against the LCU REST/WebSocket endpoints.
-* Champion-select session monitoring and swap-request detection.
+* :class:`LocalLcuClient` performs read-only REST requests using lockfile
+  credentials. The collector consumes the session and swap endpoints.
 
 Note: the LCU API binds to the **Windows loopback only**, so it is reachable
 from a natively running Windows build - not from WSL2's NAT network.  See
@@ -27,10 +24,15 @@ answered and recorded in ``docs/RIOT_COMPLIANCE.md``.
 
 from __future__ import annotations
 
+import base64
+import json
 import os
+import ssl
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 from typing import Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict
@@ -43,6 +45,7 @@ __all__ = [
     "LcuClient",
     "LcuConnectionInfo",
     "LcuConnectionProbe",
+    "LocalLcuClient",
     "UnavailableLcuClient",
     "default_lockfile_path",
     "parse_lockfile",
@@ -215,6 +218,14 @@ class LcuClient(Protocol):
         """Return the current champion-select session snapshot."""
         ...
 
+    def gameflow_phase(self) -> str | None:
+        """Return the current gameflow phase exposed by the local client."""
+        ...
+
+    def pick_order_swaps(self) -> list[dict[str, object]]:
+        """Return the current pick-order swap contracts, or an empty list."""
+        ...
+
 
 class UnavailableLcuClient:
     """Stub that reports availability honestly and refuses to invent data."""
@@ -223,7 +234,7 @@ class UnavailableLcuClient:
         self._probe = probe or probe_lockfile()
 
     def is_available(self) -> bool:
-        return False  # detection pipeline not implemented yet
+        return False
 
     def champ_select_session(self) -> dict[str, object]:
         raise IntegrationUnavailable(
@@ -232,6 +243,72 @@ class UnavailableLcuClient:
         )
 
 
+class LocalLcuClient:
+    """Read-only LCU REST client authenticated with the running lockfile."""
+
+    def __init__(self, lockfile_path: Path | None = None, timeout: float = 2.0) -> None:
+        self._lockfile_path = lockfile_path
+        self._timeout = timeout
+
+    def _connection(self) -> LcuConnectionInfo:
+        path = self._lockfile_path or default_lockfile_path()
+        if path is None:
+            raise IntegrationUnavailable("League client lockfile was not found")
+        try:
+            return parse_lockfile(path.read_text(encoding="utf-8", errors="replace"))
+        except OSError as exc:
+            raise IntegrationUnavailable("League client is not running") from exc
+
+    def get(self, endpoint: str) -> object:
+        info = self._connection()
+        token = base64.b64encode(f"riot:{info.password}".encode()).decode("ascii")
+        request = Request(info.base_url + endpoint, headers={"Authorization": f"Basic {token}"})
+        try:
+            with urlopen(
+                request,
+                timeout=self._timeout,
+                context=ssl._create_unverified_context(),
+            ) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except HTTPError as exc:
+            if exc.code == 404:
+                return None
+            raise IntegrationUnavailable(f"LCU returned HTTP {exc.code}") from exc
+        except (URLError, TimeoutError, json.JSONDecodeError) as exc:
+            raise IntegrationUnavailable("Could not read the League client API") from exc
+
+    def is_available(self) -> bool:
+        try:
+            self.get("/lol-gameflow/v1/gameflow-phase")
+            return True
+        except IntegrationUnavailable:
+            return False
+
+    def champ_select_session(self) -> dict[str, object]:
+        for endpoint in (
+            "/lol-lobby-team-builder/champ-select/v1/session",
+            "/lol-champ-select/v1/session",
+        ):
+            value = self.get(endpoint)
+            if isinstance(value, dict):
+                return value
+        return {}
+
+    def gameflow_phase(self) -> str | None:
+        value = self.get("/lol-gameflow/v1/gameflow-phase")
+        return value if isinstance(value, str) else None
+
+    def pick_order_swaps(self) -> list[dict[str, object]]:
+        for endpoint in (
+            "/lol-lobby-team-builder/champ-select/v1/session/pick-order-swaps",
+            "/lol-champ-select/v1/session/pick-order-swaps",
+        ):
+            value = self.get(endpoint)
+            if isinstance(value, list):
+                return [row for row in value if isinstance(row, dict)]
+        return []
+
+
 def create_lcu_client() -> LcuClient:
-    """Factory for the LCU client (stub in milestone 1)."""
-    return UnavailableLcuClient()
+    """Create a client that only reads the local LCU REST API."""
+    return LocalLcuClient()
