@@ -267,7 +267,7 @@ class LocalLcuClient:
             with urlopen(
                 request,
                 timeout=self._timeout,
-                context=ssl._create_unverified_context(),
+                context=_lcu_ssl_context(),
             ) as response:
                 return json.loads(response.read().decode("utf-8"))
         except HTTPError as exc:
@@ -307,6 +307,30 @@ class LocalLcuClient:
             if isinstance(value, list):
                 return [row for row in value if isinstance(row, dict)]
         return []
+
+
+def _lcu_ssl_context() -> ssl.SSLContext:
+    """Create the unverified TLS context needed for the local LCU API.
+
+    Some managed Python runtimes patch ``SSLContext.__new__`` to load an
+    additional CA file. That file is not present in a PyInstaller one-file
+    bundle, so the patched constructor raises ``FileNotFoundError`` before a
+    request can be made. The LCU uses a self-signed loopback certificate and
+    is intentionally accessed without CA verification; in that specific case
+    instantiate the underlying context directly and configure it equivalently.
+    """
+    try:
+        return ssl._create_unverified_context()
+    except FileNotFoundError:
+        class _LcuSSLContext(ssl.SSLContext):
+            def __new__(cls, protocol: int) -> ssl.SSLContext:
+                return ssl._SSLContext.__new__(cls, protocol)
+
+        context = _LcuSSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+        context.set_alpn_protocols(["http/1.1"])
+        return context
 
 
 def create_lcu_client() -> LcuClient:
