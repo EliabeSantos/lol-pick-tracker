@@ -1,0 +1,95 @@
+[project]
+name = "pick-tracker-core"
+version = "0.1.0"
+description = "Core engine for LoL Pick Tracker: collects, stores and analyses League of Legends champion-select swap requests."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+authors = [{ name = "LoL Pick Tracker contributors" }]
+keywords = ["league-of-legends", "champion-select", "analytics"]
+classifiers = [
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+]
+dependencies = [
+    "sqlalchemy>=2.0.40",
+    "pydantic>=2.10",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.9",
+]
+packaging = [
+    "pyinstaller>=6.11",
+]
+
+[project.scripts]
+pick-tracker-core = "pick_tracker.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/example/lol-pick-tracker"
+Documentation = "https://github.com/example/lol-pick-tracker/blob/main/docs/DEVELOPMENT.md"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+pick_tracker = ["py.typed"]
+
+# ---------------------------------------------------------------------------
+# Ruff (formatting + linting)
+# ---------------------------------------------------------------------------
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # isort
+    "UP",   # pyupgrade
+    "B",    # bugbear
+    "SIM",  # simplify
+    "RUF",  # ruff-specific
+    "PTH",  # use pathlib
+    "ARG",  # unused arguments
+    "C4",   # comprehensions
+    "A",    # builtin shadowing
+]
+ignore = [
+    "SIM108",  # ternary is not always clearer
+    "RUF001",  # ambiguous unicode in strings (UI copy)
+    "RUF002",
+    "RUF003",
+    "A003",    # class attribute shadowing builtin (SQLAlchemy columns)
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["ARG001", "ARG002", "SLF001"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+# ---------------------------------------------------------------------------
+# Pytest
+# ---------------------------------------------------------------------------
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-q --strict-markers"
+markers = [
+    "integration: tests that exercise the IPC loop end-to-end",
+]

@@ -1,0 +1,28 @@
+{
+  "name": "lol-pick-tracker",
+  "private": true,
+  "version": "0.1.0",
+  "description": "LoL Pick Tracker - desktop application for analysing champion-select swap requests.",
+  "license": "MIT",
+  "workspaces": [
+    "apps/desktop"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace @lol-pick-tracker/desktop",
+    "build": "npm run build --workspace @lol-pick-tracker/desktop",
+    "preview": "npm run preview --workspace @lol-pick-tracker/desktop",
+    "test": "npm run test --workspace @lol-pick-tracker/desktop",
+    "test:watch": "npm run test:watch --workspace @lol-pick-tracker/desktop",
+    "lint": "npm run lint --workspace @lol-pick-tracker/desktop",
+    "typecheck": "npm run typecheck --workspace @lol-pick-tracker/desktop",
+    "tauri:dev": "npm run tauri:dev --workspace @lol-pick-tracker/desktop",
+    "tauri:build": "npm run tauri:build --workspace @lol-pick-tracker/desktop",
+    "core:test": ".venv/bin/python -m pytest core/tests",
+    "core:lint": "cd core && ../.venv/bin/ruff check src tests && ../.venv/bin/ruff format --check src tests",
+    "core:dev": ".venv/bin/python -m pick_tracker",
+    "check": "npm run typecheck && npm run lint && npm run test && npm run core:lint && npm run core:test"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.5.0"
+  }
+}

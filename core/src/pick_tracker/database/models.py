@@ -1,0 +1,189 @@
+"""ORM models for the LoL Pick Tracker data model.
+
+These entities are deliberately independent from Riot API response payloads:
+ingestion code is responsible for mapping external formats onto these shapes
+(see ``docs/DATA_MODEL.md``).
+
+Conventions:
+
+* every table exposes ``id`` as its primary key;
+* timestamps use :class:`UTCDateTime` (timezone-aware UTC);
+* nullable columns represent genuinely missing information - the application
+  never fabricates values it does not have.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from sqlalchemy import (
+    Boolean,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    text,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+from pick_tracker.database.types import UTCDateTime
+
+__all__ = [
+    "Base",
+    "LanePerformance",
+    "Match",
+    "Player",
+    "SwapRequest",
+    "utc_now",
+]
+
+
+def utc_now() -> datetime:
+    """Current time as a timezone-aware UTC datetime."""
+    return datetime.now(UTC)
+
+
+class Base(DeclarativeBase):
+    """Declarative base shared by all ORM models."""
+
+
+class Match(Base):
+    """A single League of Legends match observed by the tracker."""
+
+    __tablename__ = "matches"
+
+    # Riot match IDs are globally unique - this constraint prevents duplicates.
+    __table_args__ = (
+        UniqueConstraint("riot_match_id", name="uq_matches_riot_match_id"),
+        Index("ix_matches_started_at", "started_at"),
+        Index("ix_matches_player_win", "player_win"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    riot_match_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    duration_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    game_mode: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    queue_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    player_win: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, nullable=False, default=utc_now, server_default=text("CURRENT_TIMESTAMP")
+    )
+
+    swap_requests: Mapped[list[SwapRequest]] = relationship(
+        back_populates="match",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        lazy="selectin",
+    )
+    players: Mapped[list[Player]] = relationship(
+        back_populates="match",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        lazy="selectin",
+    )
+    lane_performances: Mapped[list[LanePerformance]] = relationship(
+        back_populates="match",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        lazy="selectin",
+    )
+
+
+class SwapRequest(Base):
+    """A pick-order swap request observed during champion select.
+
+    ``accepted`` is ``None`` while the outcome is unknown (e.g. the request was
+    detected but the response never observed).  Position/pick-order fields are
+    nullable because they depend on client data availability.
+    """
+
+    __tablename__ = "swap_requests"
+
+    __table_args__ = (
+        Index("ix_swap_requests_match_id", "match_id"),
+        Index("ix_swap_requests_accepted", "accepted"),
+        Index("ix_swap_requests_requester_position", "requester_position"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    match_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("matches.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    requester_position: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    user_original_pick_order: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    requester_original_pick_order: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    user_final_pick_order: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    requester_final_pick_order: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    accepted: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    champion_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    opponent_champion_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    lane_result: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, nullable=False, default=utc_now, server_default=text("CURRENT_TIMESTAMP")
+    )
+
+    match: Mapped[Match] = relationship(back_populates="swap_requests")
+
+
+class Player(Base):
+    """A participant in a tracked match."""
+
+    __tablename__ = "players"
+
+    __table_args__ = (
+        Index("ix_players_match_id", "match_id"),
+        Index("ix_players_riot_puuid", "riot_puuid"),
+        Index("ix_players_team_position", "team_position"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    match_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("matches.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    riot_puuid: Mapped[str | None] = mapped_column(String(78), nullable=True)
+    champion_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    team_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    team_position: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    win: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+
+    match: Mapped[Match] = relationship(back_populates="players")
+
+
+class LanePerformance(Base):
+    """Aggregated lane statistics for the tracked player in a match."""
+
+    __tablename__ = "lane_performances"
+
+    __table_args__ = (
+        Index("ix_lane_performances_match_id", "match_id"),
+        Index(
+            "ix_lane_performances_champions",
+            "user_champion_id",
+            "opponent_champion_id",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    match_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("matches.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    user_champion_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    opponent_champion_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    result: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    gold_difference: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cs_difference: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    kill_difference: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, nullable=False, default=utc_now, server_default=text("CURRENT_TIMESTAMP")
+    )
+
+    match: Mapped[Match] = relationship(back_populates="lane_performances")

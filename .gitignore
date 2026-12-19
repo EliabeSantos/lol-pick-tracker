@@ -1,0 +1,55 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# ---- Python packaging (PyInstaller) ----
+*.manifest.bak
+
+# ---- Node / frontend ----
+node_modules/
+npm-debug.log*
+yarn-error.log*
+.pnpm-store/
+dist/
+dist-ssr/
+*.local
+
+# ---- Rust / Cargo ----
+target/
+**/*.rs.bk
+
+# ---- Tauri ----
+apps/desktop/src-tauri/binaries/
+apps/desktop/src-tauri/gen/schemas/
+
+# ---- SQLite / application data ----
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# ---- Secrets & local config (never commit) ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# ---- IDE / OS ----
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# ---- Logs ----
+*.log
