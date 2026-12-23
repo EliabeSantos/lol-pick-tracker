@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import logging
 import threading
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from time import monotonic
 
 from pick_tracker.collectors.base import Collector, CollectorStatus, EventCallback
 from pick_tracker.domain.events import SwapRequestDetected, SwapRequestResolved
@@ -14,6 +16,18 @@ __all__ = ["LcuCollector"]
 
 logger = logging.getLogger(__name__)
 POLL_INTERVAL_SECONDS = 0.8
+ACTIVE_SWAP_STATES = {"SENT", "RECEIVED"}
+RESOLVED_SWAP_STATES = {"ACCEPTED", "DECLINED", "INVALID"}
+SWAP_RESOLUTION_GRACE_SECONDS = 1.6
+
+
+@dataclass(slots=True)
+class _ObservedSwap:
+    state: str
+    local_cell_id: int | None
+    other_cell_id: int | None
+    initial_pick_turns: tuple[tuple[int, ...] | None, tuple[int, ...] | None]
+    resolution_started_at: float | None = None
 
 
 class LcuCollector(Collector):
@@ -26,7 +40,7 @@ class LcuCollector(Collector):
         self._stop = threading.Event()
         self._lock = threading.Lock()
         self._session_id: str | None = None
-        self._observed: dict[str, str] = {}
+        self._observed: dict[str, _ObservedSwap] = {}
         self._last_event_at: datetime | None = None
         self._detail = "not running"
 
@@ -105,31 +119,104 @@ class LcuCollector(Collector):
         with self._lock:
             self._detail = "monitoring champion select"
 
+        local_cell_id = _integer(session.get("localPlayerCellId"))
+        pick_turns = _pick_turns_by_cell(session)
         contracts = self._client.pick_order_swaps()
+        current_ids: set[str] = set()
+        now = monotonic()
+
         for contract in contracts:
             contract_id = contract.get("id")
             state = str(contract.get("state", "")).upper()
             if contract_id is None:
                 continue
             key = str(contract_id)
-            previous = self._observed.get(key)
-            if state == "RECEIVED" and previous is None:
-                self._observed[key] = state
+            current_ids.add(key)
+            other_cell_id = _integer(contract.get("cellId"))
+            observed = self._observed.get(key)
+
+            if state in ACTIVE_SWAP_STATES and observed is None:
+                pair = _pick_turn_pair(local_cell_id, other_cell_id, pick_turns)
+                self._observed[key] = _ObservedSwap(
+                    state=state,
+                    local_cell_id=local_cell_id,
+                    other_cell_id=other_cell_id,
+                    initial_pick_turns=pair,
+                )
                 self._emit(
                     SwapRequestDetected(
                         type="swap.requested",
                         riot_match_id=f"LCU-{session_id}",
                     )
                 )
-            elif previous == "RECEIVED" and state in {"ACCEPTED", "DECLINED"}:
-                self._observed[key] = state
+            elif observed is None:
+                continue
+            elif state in RESOLVED_SWAP_STATES:
+                accepted = (
+                    True
+                    if state == "ACCEPTED"
+                    else False
+                    if state in {"DECLINED", "INVALID"}
+                    else _pick_order_changed(observed, pick_turns)
+                )
                 self._emit(
                     SwapRequestResolved(
                         type="swap.resolved",
                         riot_match_id=f"LCU-{session_id}",
-                        accepted=state == "ACCEPTED",
+                        accepted=accepted,
                     )
                 )
+                self._observed.pop(key, None)
+            elif state == "AVAILABLE":
+                if _pick_order_changed(observed, pick_turns):
+                    self._emit(
+                        SwapRequestResolved(
+                            type="swap.resolved",
+                            riot_match_id=f"LCU-{session_id}",
+                            accepted=True,
+                        )
+                    )
+                    self._observed.pop(key, None)
+                elif observed.resolution_started_at is None:
+                    observed.state = state
+                    observed.resolution_started_at = now
+                elif now - observed.resolution_started_at >= SWAP_RESOLUTION_GRACE_SECONDS:
+                    self._emit(
+                        SwapRequestResolved(
+                            type="swap.resolved",
+                            riot_match_id=f"LCU-{session_id}",
+                            accepted=False,
+                        )
+                    )
+                    self._observed.pop(key, None)
+
+        # Some LCU builds remove a completed contract instead of returning it
+        # in AVAILABLE/INVALID state. Allow session data one extra poll to
+        # reflect the new pick order before treating disappearance as decline.
+        for key, observed in list(self._observed.items()):
+            if key in current_ids or observed.state not in ACTIVE_SWAP_STATES | {"AVAILABLE"}:
+                continue
+            if _pick_order_changed(observed, pick_turns):
+                self._emit(
+                    SwapRequestResolved(
+                        type="swap.resolved",
+                        riot_match_id=f"LCU-{session_id}",
+                        accepted=True,
+                    )
+                )
+                self._observed.pop(key, None)
+            elif observed.resolution_started_at is None:
+                observed.resolution_started_at = now
+                observed.state = "AVAILABLE"
+            elif now - observed.resolution_started_at >= SWAP_RESOLUTION_GRACE_SECONDS:
+                self._emit(
+                    SwapRequestResolved(
+                        type="swap.resolved",
+                        riot_match_id=f"LCU-{session_id}",
+                        accepted=False,
+                    )
+                )
+                self._observed.pop(key, None)
 
     def _emit(self, event: SwapRequestDetected | SwapRequestResolved) -> None:
         callback = self._callback
@@ -138,3 +225,55 @@ class LcuCollector(Collector):
         callback(event)
         with self._lock:
             self._last_event_at = datetime.now(UTC)
+
+
+def _integer(value: object) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
+def _pick_turns_by_cell(session: dict[str, object]) -> dict[int, tuple[int, ...]]:
+    result: dict[int, list[int]] = {}
+    actions = session.get("actions")
+    if not isinstance(actions, list):
+        return result
+    for group in actions:
+        if not isinstance(group, list):
+            continue
+        for action in group:
+            if not isinstance(action, dict) or action.get("type") not in {"pick", "ban"}:
+                continue
+            cell_id = _integer(action.get("actorCellId"))
+            pick_turn = _integer(action.get("pickTurn"))
+            if cell_id is not None and pick_turn is not None:
+                result.setdefault(cell_id, []).append(pick_turn)
+    return {cell_id: tuple(sorted(turns)) for cell_id, turns in result.items()}
+
+
+def _pick_turn_pair(
+    local_cell_id: int | None,
+    other_cell_id: int | None,
+    pick_turns: dict[int, tuple[int, ...]],
+) -> tuple[tuple[int, ...] | None, tuple[int, ...] | None]:
+    return (
+        pick_turns.get(local_cell_id) if local_cell_id is not None else None,
+        pick_turns.get(other_cell_id) if other_cell_id is not None else None,
+    )
+
+
+def _pick_order_changed(
+    observed: _ObservedSwap,
+    pick_turns: dict[int, tuple[int, ...]],
+) -> bool:
+    if observed.local_cell_id is None or observed.other_cell_id is None:
+        return False
+    before_local, before_other = observed.initial_pick_turns
+    after_local = pick_turns.get(observed.local_cell_id)
+    after_other = pick_turns.get(observed.other_cell_id)
+    return (
+        before_local is not None
+        and before_other is not None
+        and after_local == before_other
+        and after_other == before_local
+    )
