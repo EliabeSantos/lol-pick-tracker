@@ -26,7 +26,8 @@ __all__ = ["MatchService"]
 logger = logging.getLogger(__name__)
 
 _POSITION_FILTER_NOTICE = (
-    "Position filtering uses post-game data; older matches without a review may be omitted."
+    "Position filtering uses post-game data; without a configured PUUID, "
+    "older matches without a review may be omitted."
 )
 
 

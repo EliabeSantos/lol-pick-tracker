@@ -137,6 +137,7 @@ def test_dispatcher_registers_expected_methods(core):
     methods = build_dispatcher(core).methods
     assert methods == (
         "matches.list",
+        "matches.review",
         "settings.get",
         "settings.update",
         "stats.overview",
