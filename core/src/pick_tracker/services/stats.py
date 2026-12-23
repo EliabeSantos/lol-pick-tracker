@@ -16,8 +16,9 @@ from __future__ import annotations
 from sqlalchemy import case, exists, func, select
 from sqlalchemy.orm import Session
 
-from pick_tracker.database.models import Match, SwapRequest
+from pick_tracker.database.models import Match, MatchReviewSnapshot, SwapRequest, SwapRequestReview
 from pick_tracker.services.dto import OverviewStats, PositionStat, PositionStats, SwapStats
+from pick_tracker.services.matches import MatchService
 
 __all__ = ["StatsService", "rate"]
 
@@ -73,6 +74,75 @@ class StatsService:
         wins_without = _count(session, ~_HAS_ACCEPTED, Match.player_win.is_(True))
         known_without = _count(session, ~_HAS_ACCEPTED, Match.player_win.is_not(None))
 
+        wins = _count(session, Match.player_win.is_(True))
+        losses = _count(session, Match.player_win.is_(False))
+        known_results = wins + losses
+        average_duration = session.scalar(
+            select(func.avg(Match.duration_seconds)).where(Match.duration_seconds.is_not(None))
+        )
+        incoming_known = int(
+            session.scalar(
+                select(func.count())
+                .select_from(SwapRequestReview)
+                .join(SwapRequest, SwapRequest.id == SwapRequestReview.swap_request_id)
+                .where(
+                    SwapRequestReview.request_direction == "incoming",
+                    SwapRequest.accepted.is_not(None),
+                )
+            )
+            or 0
+        )
+        outgoing_known = int(
+            session.scalar(
+                select(func.count())
+                .select_from(SwapRequestReview)
+                .join(SwapRequest, SwapRequest.id == SwapRequestReview.swap_request_id)
+                .where(
+                    SwapRequestReview.request_direction == "outgoing",
+                    SwapRequest.accepted.is_not(None),
+                )
+            )
+            or 0
+        )
+        incoming_accepted = int(
+            session.scalar(
+                select(func.count())
+                .select_from(SwapRequestReview)
+                .join(SwapRequest, SwapRequest.id == SwapRequestReview.swap_request_id)
+                .where(
+                    SwapRequestReview.request_direction == "incoming",
+                    SwapRequest.accepted.is_(True),
+                )
+            )
+            or 0
+        )
+        outgoing_accepted = int(
+            session.scalar(
+                select(func.count())
+                .select_from(SwapRequestReview)
+                .join(SwapRequest, SwapRequest.id == SwapRequestReview.swap_request_id)
+                .where(
+                    SwapRequestReview.request_direction == "outgoing",
+                    SwapRequest.accepted.is_(True),
+                )
+            )
+            or 0
+        )
+        top_champion = session.execute(
+            select(MatchReviewSnapshot.user_champion_id, func.count())
+            .where(MatchReviewSnapshot.user_champion_id.is_not(None))
+            .group_by(MatchReviewSnapshot.user_champion_id)
+            .order_by(func.count().desc(), MatchReviewSnapshot.user_champion_id)
+            .limit(1)
+        ).first()
+        top_position = session.execute(
+            select(MatchReviewSnapshot.user_position, func.count())
+            .where(MatchReviewSnapshot.user_position.is_not(None))
+            .group_by(MatchReviewSnapshot.user_position)
+            .order_by(func.count().desc(), MatchReviewSnapshot.user_position)
+            .limit(1)
+        ).first()
+
         return OverviewStats(
             total_matches=total_matches,
             total_swap_requests=total_requests,
@@ -83,6 +153,34 @@ class StatsService:
             win_rate_without_swap=rate(wins_without, known_without),
             matches_with_accepted_swap=with_accepted,
             matches_without_accepted_swap=without_accepted,
+            wins=wins,
+            losses=losses,
+            unknown_results=max(total_matches - known_results, 0),
+            overall_win_rate=rate(wins, known_results),
+            average_duration_seconds=int(average_duration or 0),
+            incoming_swap_requests=int(
+                session.scalar(
+                    select(func.count())
+                    .select_from(SwapRequestReview)
+                    .where(SwapRequestReview.request_direction == "incoming")
+                )
+                or 0
+            ),
+            outgoing_swap_requests=int(
+                session.scalar(
+                    select(func.count())
+                    .select_from(SwapRequestReview)
+                    .where(SwapRequestReview.request_direction == "outgoing")
+                )
+                or 0
+            ),
+            incoming_acceptance_rate=rate(incoming_accepted, incoming_known),
+            outgoing_acceptance_rate=rate(outgoing_accepted, outgoing_known),
+            most_played_champion_id=int(top_champion[0]) if top_champion else None,
+            most_played_champion_games=int(top_champion[1]) if top_champion else 0,
+            most_played_position=str(top_position[0]) if top_position else None,
+            most_played_position_games=int(top_position[1]) if top_position else 0,
+            recent_matches=MatchService(session, user_puuid=None).recent_matches(limit=5),
         )
 
     # -- swap statistics ----------------------------------------------------

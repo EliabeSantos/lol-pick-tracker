@@ -222,6 +222,14 @@ class LcuClient(Protocol):
         """Return the current gameflow phase exposed by the local client."""
         ...
 
+    def gameflow_session(self) -> dict[str, object]:
+        """Return current game and queue metadata when the client exposes it."""
+        ...
+
+    def end_of_game_stats(self) -> dict[str, object]:
+        """Return the local post-game stats block when it is ready."""
+        ...
+
     def pick_order_swaps(self) -> list[dict[str, object]]:
         """Return the current pick-order swap contracts, or an empty list."""
         ...
@@ -297,6 +305,14 @@ class LocalLcuClient:
     def gameflow_phase(self) -> str | None:
         value = self.get("/lol-gameflow/v1/gameflow-phase")
         return value if isinstance(value, str) else None
+
+    def gameflow_session(self) -> dict[str, object]:
+        value = self.get("/lol-gameflow/v1/session")
+        return value if isinstance(value, dict) else {}
+
+    def end_of_game_stats(self) -> dict[str, object]:
+        value = self.get("/lol-end-of-game/v1/eog-stats-block")
+        return value if isinstance(value, dict) else {}
 
     def pick_order_swaps(self) -> list[dict[str, object]]:
         for endpoint in (

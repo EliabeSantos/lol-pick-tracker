@@ -21,6 +21,20 @@ const EMPTY_OVERVIEW: OverviewStats = {
   win_rate_without_swap: 0,
   matches_with_accepted_swap: 0,
   matches_without_accepted_swap: 0,
+  wins: 0,
+  losses: 0,
+  unknown_results: 0,
+  overall_win_rate: 0,
+  average_duration_seconds: 0,
+  incoming_swap_requests: 0,
+  outgoing_swap_requests: 0,
+  incoming_acceptance_rate: 0,
+  outgoing_acceptance_rate: 0,
+  most_played_champion_id: null,
+  most_played_champion_games: 0,
+  most_played_position: null,
+  most_played_position_games: 0,
+  recent_matches: [],
 }
 
 const EMPTY_MATCH_PAGE: MatchPage = {

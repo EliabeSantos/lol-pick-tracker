@@ -17,6 +17,9 @@ __all__ = [
     "CoreEvent",
     "MatchCompleted",
     "MatchDiscovered",
+    "MatchReviewRecorded",
+    "ReviewParticipant",
+    "ReviewTeam",
     "SwapRequestDetected",
     "SwapRequestResolved",
     "utc_now",
@@ -42,6 +45,7 @@ class MatchDiscovered(_Event):
     riot_match_id: str
     queue_id: int | None = None
     game_mode: str | None = None
+    started_at: datetime | None = None
 
 
 class MatchCompleted(_Event):
@@ -55,15 +59,70 @@ class MatchCompleted(_Event):
     duration_seconds: int | None = None
 
 
+class ReviewParticipant(BaseModel):
+    """Privacy-safe participant data used by a local match review."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    team_id: int | None = None
+    team_position: str | None = None
+    champion_id: int | None = None
+    is_user: bool = False
+    kills: int = 0
+    deaths: int = 0
+    assists: int = 0
+    cs: int = 0
+    gold_earned: int = 0
+    damage_to_champions: int = 0
+    vision_score: int = 0
+    wards_placed: int = 0
+    items: list[int] = Field(default_factory=list)
+    win: bool | None = None
+
+
+class ReviewTeam(BaseModel):
+    """Aggregated team result and objective data."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    team_id: int | None = None
+    is_user_team: bool = False
+    win: bool | None = None
+    kills: int = 0
+    towers: int = 0
+    inhibitors: int = 0
+    dragons: int = 0
+    barons: int = 0
+    heralds: int = 0
+
+
+class MatchReviewRecorded(_Event):
+    """A local post-game snapshot was collected from the League client."""
+
+    type: Literal["match.reviewed"]
+    riot_match_id: str
+    queue_id: int | None = None
+    game_mode: str | None = None
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+    duration_seconds: int | None = None
+    player_win: bool | None = None
+    participants: list[ReviewParticipant] = Field(default_factory=list)
+    teams: list[ReviewTeam] = Field(default_factory=list)
+
+
 class SwapRequestDetected(_Event):
     """A pick-order swap request was observed during champion select."""
 
     type: Literal["swap.requested"]
     riot_match_id: str
     requester_position: str | None = None
+    request_direction: Literal["incoming", "outgoing"] | None = None
+    user_position: str | None = None
     user_original_pick_order: int | None = None
     requester_original_pick_order: int | None = None
     champion_id: int | None = None
+    counterpart_champion_id: int | None = None
 
 
 class SwapRequestResolved(_Event):
@@ -77,6 +136,10 @@ class SwapRequestResolved(_Event):
 
 
 CoreEvent = Annotated[
-    MatchDiscovered | MatchCompleted | SwapRequestDetected | SwapRequestResolved,
+    MatchDiscovered
+    | MatchCompleted
+    | MatchReviewRecorded
+    | SwapRequestDetected
+    | SwapRequestResolved,
     Field(discriminator="type"),
 ]

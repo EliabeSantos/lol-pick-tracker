@@ -15,6 +15,10 @@ __all__ = [
     "AppSettings",
     "LcuStatus",
     "MatchPage",
+    "MatchReview",
+    "MatchReviewParticipant",
+    "MatchReviewSwap",
+    "MatchReviewTeam",
     "MatchSummary",
     "OverviewStats",
     "PingResult",
@@ -38,6 +42,20 @@ class PingResult(_Dto):
     collector_running: bool
 
 
+class RecentMatch(_Dto):
+    match_id: int
+    riot_match_id: str
+    started_at: datetime | None
+    queue_id: int | None
+    game_mode: str | None
+    duration_seconds: int | None
+    user_position: str | None
+    user_champion_id: int | None
+    opponent_champion_id: int | None
+    swap_status: SwapStatus
+    player_win: bool | None
+
+
 class OverviewStats(_Dto):
     total_matches: int
     total_swap_requests: int
@@ -48,6 +66,20 @@ class OverviewStats(_Dto):
     win_rate_without_swap: float
     matches_with_accepted_swap: int
     matches_without_accepted_swap: int
+    wins: int
+    losses: int
+    unknown_results: int
+    overall_win_rate: float
+    average_duration_seconds: int
+    incoming_swap_requests: int
+    outgoing_swap_requests: int
+    incoming_acceptance_rate: float
+    outgoing_acceptance_rate: float
+    most_played_champion_id: int | None
+    most_played_champion_games: int
+    most_played_position: str | None
+    most_played_position_games: int
+    recent_matches: list[RecentMatch]
 
 
 class SwapStats(_Dto):
@@ -86,6 +118,63 @@ class MatchSummary(_Dto):
     opponent_champion_id: int | None
     swap_status: SwapStatus
     player_win: bool | None
+
+
+class MatchReviewParticipant(_Dto):
+    team_id: int | None
+    team_position: str | None
+    champion_id: int | None
+    is_user: bool
+    kills: int
+    deaths: int
+    assists: int
+    cs: int
+    gold_earned: int
+    damage_to_champions: int
+    vision_score: int
+    wards_placed: int
+    items: list[int]
+    win: bool | None
+
+
+class MatchReviewTeam(_Dto):
+    team_id: int | None
+    is_user_team: bool
+    win: bool | None
+    kills: int
+    towers: int
+    inhibitors: int
+    dragons: int
+    barons: int
+    heralds: int
+
+
+class MatchReviewSwap(_Dto):
+    request_direction: Literal["incoming", "outgoing"] | None
+    user_position: str | None
+    requester_position: str | None
+    user_original_pick_order: int | None
+    requester_original_pick_order: int | None
+    user_final_pick_order: int | None
+    requester_final_pick_order: int | None
+    user_champion_id: int | None
+    counterpart_champion_id: int | None
+    accepted: bool | None
+    created_at: datetime
+
+
+class MatchReview(_Dto):
+    match_id: int
+    riot_match_id: str
+    started_at: datetime | None
+    ended_at: datetime | None
+    duration_seconds: int | None
+    queue_id: int | None
+    game_mode: str | None
+    player_win: bool | None
+    participants: list[MatchReviewParticipant]
+    teams: list[MatchReviewTeam]
+    swap_requests: list[MatchReviewSwap]
 
 
 class MatchPage(_Dto):

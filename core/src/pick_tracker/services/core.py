@@ -16,6 +16,7 @@ from pick_tracker.services.dto import (
     AppSettings,
     LcuStatus,
     MatchPage,
+    MatchReview,
     OverviewStats,
     PingResult,
     PositionStats,
@@ -97,6 +98,11 @@ class Core:
         with session_scope(self.engine) as session:
             service = MatchService(session, user_puuid=self._user_puuid)
             return service.list_matches(params)
+
+    def review_match(self, match_id: int) -> MatchReview:
+        with session_scope(self.engine) as session:
+            service = MatchService(session, user_puuid=self._user_puuid)
+            return service.review(match_id)
 
     # -- settings -----------------------------------------------------------
     def get_settings(self) -> AppSettings:

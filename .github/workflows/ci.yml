@@ -218,21 +218,44 @@ jobs:
           path: lol-pick-tracker-portable-win64.zip
           if-no-files-found: error
 
-      - name: Publish tagged GitHub release
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+      - name: Publish GitHub release with Windows executables
+        if: >-
+          github.event_name == 'push' &&
+          (startsWith(github.ref, 'refs/tags/v') ||
+           github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
+          PUSH_REF: ${{ github.ref }}
+          PUSH_TAG: ${{ github.ref_name }}
+          RUN_NUMBER: ${{ github.run_number }}
+          COMMIT_SHA: ${{ github.sha }}
         run: |
+          $isBranchBuild = $env:PUSH_REF -eq "refs/heads/main" -or $env:PUSH_REF -eq "refs/heads/master"
+          if ($isBranchBuild) {
+            # Each push gets an immutable release/tag, with reruns reusing it.
+            $releaseTag = "main-$($env:RUN_NUMBER)"
+            $releaseTitle = "LoL Pick Tracker — main build $($env:RUN_NUMBER)"
+          } else {
+            $releaseTag = $env:PUSH_TAG
+            $releaseTitle = $releaseTag
+          }
+
           $assets = @(
             Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/nsis" -Filter *.exe -File | ForEach-Object FullName
             Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/msi" -Filter *.msi -File | ForEach-Object FullName
             (Resolve-Path "lol-pick-tracker-portable-win64.zip").Path
           )
-          gh release view $env:RELEASE_TAG *> $null
+          if ($assets.Count -lt 3) { throw "Expected NSIS, MSI and portable Windows release assets" }
+
+          gh release view $releaseTag *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $env:RELEASE_TAG @assets --clobber
+            gh release upload $releaseTag @assets --clobber
           } else {
-            gh release create $env:RELEASE_TAG @assets --generate-notes --title $env:RELEASE_TAG
+            if ($isBranchBuild) {
+              gh release create $releaseTag @assets --generate-notes --title $releaseTitle --prerelease --target $env:COMMIT_SHA
+            } else {
+              gh release create $releaseTag @assets --generate-notes --title $releaseTitle --target $env:COMMIT_SHA
+            }
           }
+          if ($LASTEXITCODE -ne 0) { throw "Failed to publish release $releaseTag" }

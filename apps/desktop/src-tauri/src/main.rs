@@ -31,12 +31,20 @@ fn core_status(state: tauri::State<'_, CoreHandle>) -> CoreStatus {
 }
 
 fn main() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .setup(|app| {
             app.manage(CoreHandle::spawn());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![core_request, core_status])
-        .run(tauri::generate_context!())
-        .expect("error while running LoL Pick Tracker");
+        .build(tauri::generate_context!())
+        .expect("error while building LoL Pick Tracker");
+
+    app.run(|app_handle, event| {
+        if matches!(event, tauri::RunEvent::Exit) {
+            if let Some(core) = app_handle.try_state::<CoreHandle>() {
+                core.shutdown();
+            }
+        }
+    });
 }

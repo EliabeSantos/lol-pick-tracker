@@ -230,6 +230,16 @@ impl CoreHandle {
             },
         }
     }
+
+    /// Stop the private worker before the desktop process exits.
+    pub fn shutdown(&self) {
+        if let Some(live) = &self.inner.live {
+            if let Ok(mut child) = live.child.lock() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
 }
 
 impl Drop for Inner {
@@ -310,6 +320,14 @@ fn try_spawn() -> Result<CoreHandle, String> {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit());
+
+    // The core is a private IPC worker. Do not open a console window for it
+    // when the desktop app is launched from Explorer.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
 
     let mut child = command
         .spawn()
@@ -439,13 +457,20 @@ fn current_exe_dir() -> Option<PathBuf> {
 
 fn bundled_core_path() -> Option<PathBuf> {
     let dir = current_exe_dir()?;
-    let name = if cfg!(windows) {
-        "pick-tracker-core.exe"
+    let names: &[&str] = if cfg!(all(windows, target_arch = "x86_64")) {
+        &[
+            "pick-tracker-core-x86_64-pc-windows-msvc.exe",
+            "pick-tracker-core.exe",
+        ]
+    } else if cfg!(windows) {
+        &["pick-tracker-core.exe"]
     } else {
-        "pick-tracker-core"
+        &["pick-tracker-core"]
     };
-    let candidate = dir.join(name);
-    candidate.exists().then_some(candidate)
+    names
+        .iter()
+        .map(|name| dir.join(name))
+        .find(|candidate| candidate.exists())
 }
 
 fn find_repo_root(start: &Path) -> Option<PathBuf> {

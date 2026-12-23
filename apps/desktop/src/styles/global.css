@@ -299,6 +299,21 @@ body {
   gap: 14px;
 }
 
+.text-button {
+  border: 0;
+  padding: 0;
+  color: var(--color-accent, #75d5c2);
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  text-decoration: underline;
+}
+
+.review-panel { margin-top: 1.25rem; }
+.review-panel__heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.review-panel h3 { margin: 1.25rem 0 .5rem; }
+.review-player--user { font-weight: 700; }
+
 .bar-row__label {
   color: var(--text-dim);
   font-size: 13px;

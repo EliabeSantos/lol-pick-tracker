@@ -17,6 +17,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     ForeignKey,
     Index,
@@ -33,8 +34,10 @@ __all__ = [
     "Base",
     "LanePerformance",
     "Match",
+    "MatchReviewSnapshot",
     "Player",
     "SwapRequest",
+    "SwapRequestReview",
     "utc_now",
 ]
 
@@ -90,6 +93,12 @@ class Match(Base):
         passive_deletes=True,
         lazy="selectin",
     )
+    review: Mapped[MatchReviewSnapshot | None] = relationship(
+        back_populates="match",
+        cascade="all, delete-orphan",
+        uselist=False,
+        lazy="selectin",
+    )
 
 
 class SwapRequest(Base):
@@ -128,6 +137,28 @@ class SwapRequest(Base):
     )
 
     match: Mapped[Match] = relationship(back_populates="swap_requests")
+    review: Mapped[SwapRequestReview | None] = relationship(
+        back_populates="swap_request",
+        cascade="all, delete-orphan",
+        uselist=False,
+        lazy="selectin",
+    )
+
+
+class SwapRequestReview(Base):
+    """Request direction and the local player's position for review display."""
+
+    __tablename__ = "swap_request_reviews"
+
+    swap_request_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("swap_requests.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    request_direction: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    user_position: Mapped[str | None] = mapped_column(String(16), nullable=True)
+
+    swap_request: Mapped[SwapRequest] = relationship(back_populates="review")
 
 
 class Player(Base):
@@ -187,3 +218,33 @@ class LanePerformance(Base):
     )
 
     match: Mapped[Match] = relationship(back_populates="lane_performances")
+
+
+class MatchReviewSnapshot(Base):
+    """One normalized, privacy-safe post-game snapshot per match.
+
+    This is a new table so existing user databases need no ALTER migration.
+    Participant and team payloads contain only numeric game stats, roles,
+    champion IDs and item IDs. Player names and account identifiers are omitted.
+    """
+
+    __tablename__ = "match_review_snapshots"
+
+    match_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("matches.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    user_champion_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    user_position: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    opponent_champion_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    user_team_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    participants: Mapped[list[dict[str, object]]] = mapped_column(
+        JSON, nullable=False, default=list
+    )
+    teams: Mapped[list[dict[str, object]]] = mapped_column(JSON, nullable=False, default=list)
+    captured_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, nullable=False, default=utc_now, server_default=text("CURRENT_TIMESTAMP")
+    )
+
+    match: Mapped[Match] = relationship(back_populates="review")

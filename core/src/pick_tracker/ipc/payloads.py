@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 __all__ = [
     "EmptyPayload",
+    "MatchReviewPayload",
     "MatchesListPayload",
     "SettingsUpdatePayload",
     "SwapStatusFilter",
@@ -33,6 +34,14 @@ class MatchesListPayload(BaseModel):
     result: ResultFilter = "any"
     page: int = Field(default=1, ge=1)
     page_size: int = Field(default=20, ge=1, le=100)
+
+
+class MatchReviewPayload(BaseModel):
+    """Identifier for a single local match review."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    match_id: int = Field(ge=1)
 
 
 class SettingsUpdatePayload(BaseModel):

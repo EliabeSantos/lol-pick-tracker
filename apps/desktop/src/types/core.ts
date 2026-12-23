@@ -25,6 +25,91 @@ export interface OverviewStats {
   win_rate_without_swap: number
   matches_with_accepted_swap: number
   matches_without_accepted_swap: number
+  wins: number
+  losses: number
+  unknown_results: number
+  overall_win_rate: number
+  average_duration_seconds: number
+  incoming_swap_requests: number
+  outgoing_swap_requests: number
+  incoming_acceptance_rate: number
+  outgoing_acceptance_rate: number
+  most_played_champion_id: number | null
+  most_played_champion_games: number
+  most_played_position: string | null
+  most_played_position_games: number
+  recent_matches: RecentMatch[]
+}
+
+export interface RecentMatch {
+  match_id: number
+  riot_match_id: string
+  started_at: string | null
+  queue_id: number | null
+  game_mode: string | null
+  duration_seconds: number | null
+  user_position: string | null
+  user_champion_id: number | null
+  opponent_champion_id: number | null
+  swap_status: SwapStatus
+  player_win: boolean | null
+}
+
+export interface MatchReviewParticipant {
+  team_id: number | null
+  team_position: string | null
+  champion_id: number | null
+  is_user: boolean
+  kills: number
+  deaths: number
+  assists: number
+  cs: number
+  gold_earned: number
+  damage_to_champions: number
+  vision_score: number
+  wards_placed: number
+  items: number[]
+  win: boolean | null
+}
+
+export interface MatchReviewTeam {
+  team_id: number | null
+  is_user_team: boolean
+  win: boolean | null
+  kills: number
+  towers: number
+  inhibitors: number
+  dragons: number
+  barons: number
+  heralds: number
+}
+
+export interface MatchReviewSwap {
+  request_direction: 'incoming' | 'outgoing' | null
+  user_position: string | null
+  requester_position: string | null
+  user_original_pick_order: number | null
+  requester_original_pick_order: number | null
+  user_final_pick_order: number | null
+  requester_final_pick_order: number | null
+  user_champion_id: number | null
+  counterpart_champion_id: number | null
+  accepted: boolean | null
+  created_at: string
+}
+
+export interface MatchReview {
+  match_id: number
+  riot_match_id: string
+  started_at: string | null
+  ended_at: string | null
+  duration_seconds: number | null
+  queue_id: number | null
+  game_mode: string | null
+  player_win: boolean | null
+  participants: MatchReviewParticipant[]
+  teams: MatchReviewTeam[]
+  swap_requests: MatchReviewSwap[]
 }
 
 export interface SwapStats {
@@ -83,6 +168,10 @@ export interface MatchesListPayload {
   result?: ResultFilter
   page?: number
   page_size?: number
+}
+
+export interface MatchReviewPayload {
+  match_id: number
 }
 
 export interface LcuStatus {

@@ -1,6 +1,6 @@
 import { useCoreQuery } from '../hooks/useCoreQuery'
 import type { OverviewStats } from '../types/core'
-import { formatPercent } from '../utils/format'
+import { formatChampion, formatDate, formatPercent, formatPosition } from '../utils/format'
 import ErrorState from '../components/ErrorState'
 import LoadingState from '../components/LoadingState'
 import StatCard from '../components/StatCard'
@@ -49,6 +49,29 @@ export default function OverviewPage() {
           value={formatPercent(data.win_rate_without_swap)}
           hint={`Over ${data.matches_without_accepted_swap} match${data.matches_without_accepted_swap === 1 ? '' : 'es'} without accepted swaps`}
         />
+        <StatCard label="Overall win rate" value={formatPercent(data.overall_win_rate)} hint={`${data.wins} wins · ${data.losses} losses`} />
+        <StatCard label="Average match length" value={formatDuration(data.average_duration_seconds)} />
+        <StatCard label="Incoming requests accepted" value={formatPercent(data.incoming_acceptance_rate)} hint={`${data.incoming_swap_requests} incoming requests`} />
+        <StatCard label="Outgoing requests accepted" value={formatPercent(data.outgoing_acceptance_rate)} hint={`${data.outgoing_swap_requests} outgoing requests`} />
+        <StatCard label="Most played champion" value={formatChampion(data.most_played_champion_id)} hint={`${data.most_played_champion_games} games`} />
+        <StatCard label="Most played position" value={formatPosition(data.most_played_position)} hint={`${data.most_played_position_games} games`} />
+      </section>
+
+      <section className="panel" aria-label="Recent matches">
+        <h2 className="panel__title">Recent matches</h2>
+        {data.recent_matches.length ? (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead><tr><th>Date</th><th>Position</th><th>Champion</th><th>Opponent</th><th>Duration</th><th>Swap</th><th>Result</th></tr></thead>
+              <tbody>{data.recent_matches.map((match) => <tr key={match.match_id}>
+                <td>{formatDate(match.started_at)}</td><td>{formatPosition(match.user_position)}</td>
+                <td className="mono">{formatChampion(match.user_champion_id)}</td><td className="mono">{formatChampion(match.opponent_champion_id)}</td>
+                <td>{formatDuration(match.duration_seconds ?? 0)}</td><td>{match.swap_status}</td>
+                <td>{match.player_win === true ? 'Win' : match.player_win === false ? 'Loss' : 'Pending'}</td>
+              </tr>)}</tbody>
+            </table>
+          </div>
+        ) : <p className="panel__note">Post-game reviews will appear here after a match is completed.</p>}
       </section>
 
       <section className="panel" aria-label="Win rate comparison">
@@ -79,4 +102,9 @@ export default function OverviewPage() {
       </section>
     </div>
   )
+}
+
+function formatDuration(seconds: number) {
+  if (!seconds) return '—'
+  return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`
 }
