@@ -322,6 +322,7 @@ def _lcu_ssl_context() -> ssl.SSLContext:
     try:
         return ssl._create_unverified_context()
     except FileNotFoundError:
+
         class _LcuSSLContext(ssl.SSLContext):
             def __new__(cls, protocol: int) -> ssl.SSLContext:
                 return ssl._SSLContext.__new__(cls, protocol)
