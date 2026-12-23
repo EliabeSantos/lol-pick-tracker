@@ -230,6 +230,14 @@ class LcuClient(Protocol):
         """Return the local post-game stats block when it is ready."""
         ...
 
+    def current_summoner(self) -> dict[str, object]:
+        """Return the logged-in player's local identity fields."""
+        ...
+
+    def match_history(self) -> dict[str, object]:
+        """Return a recent page from the logged-in player's match history."""
+        ...
+
     def pick_order_swaps(self) -> list[dict[str, object]]:
         """Return the current pick-order swap contracts, or an empty list."""
         ...
@@ -249,6 +257,12 @@ class UnavailableLcuClient:
             "LCU champ-select monitoring is not implemented. Endpoint and event "
             "research is tracked in docs/RIOT_COMPLIANCE.md."
         )
+
+    def current_summoner(self) -> dict[str, object]:
+        raise IntegrationUnavailable("League client is unavailable")
+
+    def match_history(self) -> dict[str, object]:
+        raise IntegrationUnavailable("League client is unavailable")
 
 
 class LocalLcuClient:
@@ -312,6 +326,16 @@ class LocalLcuClient:
 
     def end_of_game_stats(self) -> dict[str, object]:
         value = self.get("/lol-end-of-game/v1/eog-stats-block")
+        return value if isinstance(value, dict) else {}
+
+    def current_summoner(self) -> dict[str, object]:
+        value = self.get("/lol-summoner/v1/current-summoner")
+        return value if isinstance(value, dict) else {}
+
+    def match_history(self) -> dict[str, object]:
+        value = self.get(
+            "/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=20"
+        )
         return value if isinstance(value, dict) else {}
 
     def pick_order_swaps(self) -> list[dict[str, object]]:

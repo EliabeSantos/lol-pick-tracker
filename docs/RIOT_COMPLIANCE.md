@@ -31,11 +31,11 @@ It **will**:
 | | Riot REST API | LCU (League Client Update) |
 | --- | --- | --- |
 | Code | `pick_tracker/integrations/riot_api.py` | `pick_tracker/integrations/lcu.py` |
-| Purpose | historical match data (post-game) | champion-select/session data (live) |
+| Purpose | historical match data (post-game) | champion-select, post-game stats, and current-summoner match history |
 | Transport | HTTPS, api.riotgames.com | loopback `127.0.0.1:<port>` (REST + WebSocket) |
 | Auth | `X-Riot-Token` API key (env `RIOT_API_KEY`) | basic auth with the lockfile password |
 | Availability | remote, rate-limited, requires key | only while the League client runs |
-| Status | interface + honest `IntegrationUnavailable` | lockfile auth and read-only session/swap requests implemented |
+| Status | interface + honest `IntegrationUnavailable` | lockfile auth and read-only local session, stats, and history requests implemented |
 
 Keeping them separate matters: they have different auth, availability and
 compliance profiles, and a failure in one must never block the other.
@@ -61,7 +61,9 @@ the [LCU Swagger
 schema](https://github.com/KebsCS/lcu-and-riotclient-api/blob/main/lcu/swagger.json).
 This unofficial interface may change without notice.
 
-Live-client snapshots are still needed to validate request direction, repeat IDs, and when resolved contracts disappear. Until then requester position and pick-order remain unset. The match key uses `LCU-<gameId>` because the pregame session does not provide the final Riot match ID; linking these rows to postgame history remains future work. A response missed while the app is closed cannot be reconstructed from a later snapshot.
+The collector records the game ID before launch and keeps it after the client leaves the game. It first reads the LCU end-of-game stats block when available. It also polls the current-summoner match-history endpoint and matches the exact game ID, then identifies the local participant using the current summoner ID or PUUID and reads that participant's `stats.win`. This fallback does not depend on the Overview screen or the post-game UI rendering. History checks are throttled and retried while the game remains pending, including after the client returns to Lobby or skips a post-game phase. If the client has not synchronized the match to history yet, the collector retries; if the app is closed before either local source exposes the result, the outcome cannot be recovered by this local-only integration.
+
+Live-client snapshots are still needed to validate request direction, repeat IDs, and when resolved contracts disappear. The match key uses `LCU-<gameId>` because the pregame session does not provide the final Riot match ID; post-game stats and match history are matched back to that local ID.
 
 
 ## 4. Compliance considerations
@@ -95,7 +97,7 @@ Live-client snapshots are still needed to validate request direction, repeat IDs
 | `default_lockfile_path()` | `LCU_LOCKFILE` env override; first existing Windows install root (Program Files, then the Riot launcher default); Windows drives mounted under `/mnt` when running inside WSL; `None` only when no install is found | same |
 | `UnavailableLcuClient` | `champ_select_session()` raises `IntegrationUnavailable` with a pointer to this doc | same |
 | `UnconfiguredRiotClient` | `get_match_ids()` / `get_match()` raise `IntegrationUnavailable` | same |
-| `LcuCollector` | polls read-only swap contracts and records observed request/response transitions | `collectors/lcu.py` |
+| `LcuCollector` | polls read-only swap contracts, end-of-game stats, and match history; records results by exact game ID | `collectors/lcu.py` |
 | Settings page | shows "League client detected / not detected" from the lockfile probe | `SettingsPage.test.tsx` |
 
 ## 6. Decision log
