@@ -28,7 +28,9 @@ POLL_INTERVAL_SECONDS = 0.8
 ACTIVE_SWAP_STATES = {"SENT", "RECEIVED"}
 RESOLVED_SWAP_STATES = {"ACCEPTED", "DECLINED", "INVALID"}
 SWAP_RESOLUTION_GRACE_SECONDS = 1.6
-MATCH_HISTORY_RETRY_SECONDS = 5.0
+RECOVERY_RETRY_SECONDS = 5.0
+MAX_RECOVERY_ATTEMPTS = 180  # 15 minutes of retries at the throttle above
+MAX_QUEUED_GAMES = 5
 
 
 @dataclass(slots=True)
@@ -58,11 +60,16 @@ class LcuCollector(Collector):
         self._observed: dict[str, _ObservedSwap] = {}
         self._current_game_id: str | None = None
         self._discovered_game_id: str | None = None
-        self._completed_game_id: str | None = None
-        self._reviewed_game_id: str | None = None
+        # Games whose result/review is still being recovered from local
+        # sources, plus the per-game bookkeeping that drives those attempts.
+        self._recovery_queue: list[str] = []
+        self._recovery_reviewed: set[str] = set()
+        self._recovery_completed: set[str] = set()
+        self._recovery_attempts: dict[str, int] = {}
+        self._last_recovery_check_at = 0.0
         self._current_summoner_id: int | None = None
         self._current_puuid: str | None = None
-        self._last_history_check_at = 0.0
+        self._current_summoner_name: str | None = None
         self._current_queue_id: int | None = None
         self._current_game_mode: str | None = None
         self._last_event_at: datetime | None = None
@@ -117,10 +124,8 @@ class LcuCollector(Collector):
             self._poll_champion_select()
         elif phase in {"InProgress", "Reconnect"}:
             self._poll_live_game()
-            if self._current_game_id:
-                self._poll_match_history_result(self._current_game_id)
         elif phase in {"PreEndOfGame", "EndOfGame", "WaitingForStats"}:
-            self._poll_postgame()
+            pass  # recovery below reads both local result sources
         else:
             with self._lock:
                 self._session_id = None
@@ -129,13 +134,14 @@ class LcuCollector(Collector):
                     self._detail = "fase do League indisponível; aguardando o cliente"
                 else:
                     self._detail = f"aguardando seleção de campeões (fase: {phase})"
-            # Keep the last game ID across Lobby/None and check both local
-            # result sources without depending on the post-game screen.
-            if self._current_game_id and (
-                self._current_game_id != self._reviewed_game_id
-                or self._current_game_id != self._completed_game_id
-            ):
-                self._poll_postgame()
+        # Once the game is over (any phase other than champ select / live
+        # game), recover the result without depending on the post-game
+        # screen: the client may jump straight back to the menu.
+        if phase not in {"ChampSelect", "InProgress", "Reconnect"} and self._current_game_id:
+            self._enqueue_recovery(self._current_game_id)
+        # Older games still pending (e.g. the client opened a new draft
+        # before history synced) keep retrying from local history.
+        self._process_recovery_queue()
 
     def _poll_champion_select(self) -> None:
 
@@ -151,30 +157,23 @@ class LcuCollector(Collector):
         session_id = str(game_id)
         if session_id != self._session_id:
             # The client may skip every post-game phase and open a new draft.
-            # Recover the previous match while its ID is still available.
-            if (
-                self._current_game_id
-                and self._current_game_id != session_id
-                and (
-                    self._current_game_id != self._reviewed_game_id
-                    or self._current_game_id != self._completed_game_id
-                )
-            ):
-                self._poll_postgame()
+            # Queue the previous match so its result keeps being recovered
+            # from the local sources while the new draft runs.
+            if self._current_game_id and self._current_game_id != session_id:
+                self._enqueue_recovery(self._current_game_id)
             self._session_id = session_id
             self._observed.clear()
             self._current_game_id = session_id
-            self._completed_game_id = None
-            self._reviewed_game_id = None
-            self._last_history_check_at = 0.0
+            self._recovery_attempts.pop(session_id, None)
             self._current_queue_id = _integer(session.get("queueId"))
             self._current_game_mode = _string(session.get("gameMode"))
             user_player = _player_for_cell(
                 _session_team(session), _integer(session.get("localPlayerCellId"))
             )
-            self._current_summoner_id = (
-                _integer(user_player.get("summonerId")) if user_player else None
-            )
+            if user_player is not None:
+                # 0 is a placeholder on migrated accounts, not an identity.
+                self._current_summoner_id = _integer(user_player.get("summonerId")) or None
+                self._current_puuid = _string(user_player.get("puuid")) or self._current_puuid
         with self._lock:
             self._detail = "monitoring champion select"
 
@@ -280,6 +279,9 @@ class LcuCollector(Collector):
         if not raw_game_id:
             return
         game_id = str(raw_game_id)
+        if self._current_game_id and self._current_game_id != game_id:
+            # The tracked ID changed (rare, but never drop the old one).
+            self._enqueue_recovery(self._current_game_id)
         self._current_game_id = game_id
 
         queue = game_data.get("queue")
@@ -302,90 +304,199 @@ class LcuCollector(Collector):
         with self._lock:
             self._detail = "coletando partida; revisão será salva após o jogo"
 
-    def _poll_postgame(self) -> None:
-        stats = self._client.end_of_game_stats()
-        tracked_game_id = self._current_game_id
-        payload_game_id = _integer(stats.get("gameId"))
-        game_id = str(payload_game_id) if payload_game_id is not None else tracked_game_id
-        if not game_id:
-            with self._lock:
-                self._detail = "aguardando dados pós-partida do League"
+    # -- result recovery ----------------------------------------------------
+    #
+    # Two independent local sources feed this: the end-of-game stats block
+    # (only present when the client actually shows the post-game screen) and
+    # the current-summoner match history (always available once the client
+    # syncs the finished game, even when it jumps straight back to the menu).
+    # Finished games live in a small queue so a new draft or a late history
+    # sync never loses them.
+    def _enqueue_recovery(self, game_id: str) -> None:
+        if game_id in self._recovery_reviewed and game_id in self._recovery_completed:
             return
-        # Do not attach the LCU's cached previous-game block to a newer game.
-        if tracked_game_id and payload_game_id is not None and game_id != tracked_game_id:
-            stats = {}
-            game_id = tracked_game_id
-        if game_id != self._reviewed_game_id and stats:
-            flow = self._client.gameflow_session()
-            game_data = flow.get("gameData")
-            game_data = game_data if isinstance(game_data, dict) else {}
-            queue = game_data.get("queue")
-            queue = queue if isinstance(queue, dict) else {}
-            game_map = flow.get("map")
-            game_map = game_map if isinstance(game_map, dict) else {}
-            event = _build_match_review(
-                stats,
-                riot_match_id=f"LCU-{game_id}",
-                queue_id=_integer(stats.get("queueId"))
-                or _integer(queue.get("id"))
-                or self._current_queue_id,
-                game_mode=_string(stats.get("gameMode"))
-                or _string(game_map.get("gameMode"))
-                or self._current_game_mode,
-            )
-            if event is not None:
-                self._current_game_id = game_id
-                self._reviewed_game_id = game_id
-                self._discovered_game_id = game_id
-                if event.player_win is not None:
-                    self._completed_game_id = game_id
-                self._emit(event)
-                with self._lock:
-                    self._detail = "revisão da partida salva"
-                if event.player_win is not None:
-                    return
-
-        # The post-game overlay can be skipped entirely. Match history is a
-        # second, independent source and remains available after returning to
-        # the lobby. Fetch the exact game and read only our own participant.
-        if game_id != self._completed_game_id and self._poll_match_history_result(game_id):
+        if game_id in self._recovery_queue:
             return
+        if len(self._recovery_queue) >= MAX_QUEUED_GAMES:
+            dropped = self._recovery_queue.pop(0)
+            self._recovery_attempts.pop(dropped, None)
+            logger.warning("recovery queue overflow, dropping game", extra={"game_id": dropped})
+        self._recovery_queue.append(game_id)
+        self._recovery_attempts.setdefault(game_id, 0)
 
-        with self._lock:
-            self._detail = "aguardando resultado no histórico local do League"
-
-    def _poll_match_history_result(self, game_id: str) -> bool:
-        if game_id == self._completed_game_id:
-            return True
+    def _process_recovery_queue(self) -> None:
+        if not self._recovery_queue:
+            return
         now = monotonic()
-        if now - self._last_history_check_at < MATCH_HISTORY_RETRY_SECONDS:
+        if now - self._last_recovery_check_at < RECOVERY_RETRY_SECONDS:
+            return
+        self._last_recovery_check_at = now
+        self._ensure_identity()
+
+        # Source 1: the end-of-game stats block, present only while (or if)
+        # the client actually rendered the post-game screen. One fetch per
+        # pass serves every queued game.
+        needs_review = [g for g in self._recovery_queue if g not in self._recovery_reviewed]
+        if needs_review:
+            stats = self._client.end_of_game_stats()
+            flow = self._client.gameflow_session()
+            for game_id in needs_review:
+                self._try_end_of_game_stats(game_id, stats, flow)
+
+        # Source 2: local match history — still available when the client
+        # skipped every post-game phase and jumped straight back to the menu.
+        history: dict[str, object] = {}
+        if any(
+            g not in self._recovery_completed or g not in self._recovery_reviewed
+            for g in self._recovery_queue
+        ):
+            history = self._client.match_history()
+
+        for game_id in list(self._recovery_queue):
+            if game_id in self._recovery_reviewed and game_id in self._recovery_completed:
+                self._recovery_queue.remove(game_id)
+                self._recovery_attempts.pop(game_id, None)
+                continue
+            if self._try_match_history(game_id, history):
+                self._recovery_queue.remove(game_id)
+                self._recovery_attempts.pop(game_id, None)
+                continue
+            attempts = self._recovery_attempts.get(game_id, 0) + 1
+            self._recovery_attempts[game_id] = attempts
+            if attempts >= MAX_RECOVERY_ATTEMPTS:
+                self._recovery_queue.remove(game_id)
+                self._recovery_attempts.pop(game_id, None)
+                # Mark as finished so the game is never re-queued forever.
+                self._recovery_reviewed.add(game_id)
+                self._recovery_completed.add(game_id)
+                logger.warning(
+                    "local result sources never exposed this game",
+                    extra={"game_id": game_id, "attempts": attempts},
+                )
+                with self._lock:
+                    self._detail = "resultado da partida indisponível nas fontes locais"
+            else:
+                with self._lock:
+                    self._detail = "aguardando resultado no histórico local do League"
+
+    def _try_end_of_game_stats(
+        self,
+        game_id: str,
+        stats: dict[str, object],
+        flow: dict[str, object],
+    ) -> None:
+        if not stats:
+            return
+        # Never attach the LCU's cached previous-game block to another game.
+        payload_game_id = _integer(stats.get("gameId"))
+        if payload_game_id is not None and str(payload_game_id) != game_id:
+            return
+        game_data = flow.get("gameData")
+        game_data = game_data if isinstance(game_data, dict) else {}
+        queue = game_data.get("queue")
+        queue = queue if isinstance(queue, dict) else {}
+        game_map = flow.get("map")
+        game_map = game_map if isinstance(game_map, dict) else {}
+        event = _build_match_review(
+            stats,
+            riot_match_id=f"LCU-{game_id}",
+            queue_id=_integer(stats.get("queueId"))
+            or _integer(queue.get("id"))
+            or self._current_queue_id,
+            game_mode=_string(stats.get("gameMode"))
+            or _string(game_map.get("gameMode"))
+            or self._current_game_mode,
+        )
+        if event is None:
+            return
+        self._recovery_reviewed.add(game_id)
+        if event.player_win is not None:
+            self._recovery_completed.add(game_id)
+        if game_id == self._current_game_id:
+            self._discovered_game_id = game_id
+        self._emit(event)
+        with self._lock:
+            self._detail = "revisão da partida salva"
+
+    def _try_match_history(self, game_id: str, history: dict[str, object]) -> bool:
+        """Read one finished game from local match history.
+
+        Returns True when no further attempt can help (the game was found and
+        fully processed, or it was found but the payload cannot be mapped);
+        False when the game is not synced yet and should be retried.
+        """
+        if not history:
             return False
-        self._last_history_check_at = now
-        if self._current_summoner_id is None and self._current_puuid is None:
-            identity = self._client.current_summoner()
-            self._current_summoner_id = _integer(identity.get("summonerId"))
-            self._current_puuid = _string(identity.get("puuid"))
-        history = self._client.match_history()
-        player_win = _match_history_result(
-            history,
-            game_id,
+        game = _find_history_game(history, game_id)
+        if game is None:
+            return False
+        identity = _PlayerIdentity(
             summoner_id=self._current_summoner_id,
             puuid=self._current_puuid,
+            name=self._current_summoner_name,
         )
-        if player_win is None:
-            return False
-        self._current_game_id = game_id
-        self._completed_game_id = game_id
-        self._emit(
-            MatchCompleted(
-                type="match.completed",
-                riot_match_id=f"LCU-{game_id}",
-                player_win=player_win,
+        event = _build_review_from_history(
+            game,
+            riot_match_id=f"LCU-{game_id}",
+            identity=identity,
+            queue_id=self._current_queue_id,
+            game_mode=self._current_game_mode,
+        )
+        if event is not None:
+            self._recovery_reviewed.add(game_id)
+            self._recovery_completed.add(game_id)
+            if game_id == self._current_game_id:
+                self._discovered_game_id = game_id
+            self._emit(event)
+            with self._lock:
+                self._detail = "revisão recuperada do histórico local do League"
+            return True
+
+        # Scoreboard unavailable: at least recover the result itself.
+        player_win = _local_win_from_history(game, identity)
+        if player_win is not None and game_id not in self._recovery_completed:
+            self._recovery_completed.add(game_id)
+            self._emit(
+                MatchCompleted(
+                    type="match.completed",
+                    riot_match_id=f"LCU-{game_id}",
+                    player_win=player_win,
+                )
             )
+            with self._lock:
+                self._detail = "resultado recuperado do histórico local do League"
+        if identity.resolved:
+            # The game is present but cannot be mapped to a review; retrying
+            # will not change the payload.
+            logger.warning(
+                "match history game found but no review could be built",
+                extra={"game_id": game_id},
+            )
+            self._recovery_reviewed.add(game_id)
+            self._recovery_completed.add(game_id)
+            return True
+        return False
+
+    def _ensure_identity(self) -> None:
+        """Resolve the local player's identity for match-history matching.
+
+        The PUUID is the reliable key; summoner ID is a legacy fallback and 0
+        is a placeholder on migrated accounts, so the lookup runs whenever the
+        PUUID is still unknown instead of only when everything is missing.
+        """
+        if self._current_puuid:
+            return
+        identity = self._client.current_summoner()
+        self._current_summoner_id = _integer(identity.get("summonerId")) or (
+            self._current_summoner_id
         )
-        with self._lock:
-            self._detail = "resultado recuperado do histórico local do League"
-        return True
+        self._current_puuid = _string(identity.get("puuid"))
+        self._current_summoner_name = (
+            _string(identity.get("displayName"))
+            or _string(identity.get("gameName"))
+            or _string(identity.get("summonerName"))
+            or self._current_summoner_name
+        )
 
     def _emit_resolution(
         self,
@@ -487,67 +598,289 @@ def _stat_int(stats: object, *names: str) -> int:
     return 0
 
 
-def _match_history_result(
-    history: dict[str, object],
-    game_id: str,
-    *,
-    summoner_id: int | None,
-    puuid: str | None,
-) -> bool | None:
-    game_list = history.get("games")
-    game_list = game_list.get("games") if isinstance(game_list, dict) else None
-    if not isinstance(game_list, list):
+@dataclass(frozen=True, slots=True)
+class _PlayerIdentity:
+    """Local-player identifiers used to find our row in match history."""
+
+    summoner_id: int | None = None
+    puuid: str | None = None
+    name: str | None = None
+
+    @property
+    def resolved(self) -> bool:
+        return bool(self.summoner_id or self.puuid or self.name)
+
+
+def _parse_win(value: object) -> bool | None:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in {"win", "won", "victory", "true"}:
+            return True
+        if normalized in {"fail", "loss", "lost", "defeat", "false"}:
+            return False
+    # "Remake" and unknown spellings are not a result.
+    return None
+
+
+def _normalize_position(value: object) -> str | None:
+    """Map every LCU position spelling onto the app's vocabulary."""
+    raw = _string(value)
+    if raw is None:
         return None
+    return {
+        "TOP": "TOP",
+        "JG": "JUNGLE",
+        "JUG": "JUNGLE",
+        "JUGGLE": "JUNGLE",
+        "JUNGLE": "JUNGLE",
+        "MID": "MID",
+        "MIDDLE": "MID",
+        "BOT": "BOTTOM",
+        "BOTTOM": "BOTTOM",
+        "ADC": "BOTTOM",
+        "SUP": "SUPPORT",
+        "SUPPORT": "SUPPORT",
+        "UTILITY": "SUPPORT",
+    }.get(raw.upper(), raw.upper())
 
-    for game in game_list:
-        if not isinstance(game, dict) or str(game.get("gameId")) != game_id:
+
+def _is_local_player(player: dict[str, object], identity: _PlayerIdentity) -> bool:
+    if player.get("isMe") is True:
+        return True
+    if identity.puuid and _string(player.get("puuid")) == identity.puuid:
+        return True
+    if identity.summoner_id and _integer(player.get("summonerId")) == identity.summoner_id:
+        return True
+    if identity.name:
+        history_name = (
+            _string(player.get("summonerName"))
+            or _string(player.get("displayName"))
+            or _string(player.get("gameName"))
+        )
+        if history_name == identity.name:
+            return True
+    return False
+
+
+def _find_history_game(history: dict[str, object], game_id: str) -> dict[str, object] | None:
+    games = history.get("games")
+    games = games.get("games") if isinstance(games, dict) else None
+    if not isinstance(games, list):
+        return None
+    target = _integer(game_id)
+    for game in games:
+        if not isinstance(game, dict):
             continue
-        participants = game.get("participants")
-        identities = game.get("participantIdentities")
-        if not isinstance(participants, list) or not isinstance(identities, list):
-            return None
+        payload_id = game.get("gameId")
+        if str(payload_id) == game_id:
+            return game
+        if target is not None and _integer(payload_id) == target:
+            return game
+    return None
 
-        matching_participant_id: int | None = None
-        for identity in identities:
-            if not isinstance(identity, dict):
-                continue
-            player = identity.get("player")
-            if not isinstance(player, dict):
-                continue
-            id_matches = (
-                summoner_id is not None and _integer(player.get("summonerId")) == summoner_id
-            )
-            puuid_matches = puuid is not None and _string(player.get("puuid")) == puuid
-            if id_matches or puuid_matches or player.get("isMe") is True:
-                matching_participant_id = _integer(identity.get("participantId"))
-                break
 
-        if matching_participant_id is None:
-            return None
+def _local_history_participant(
+    game: dict[str, object], identity: _PlayerIdentity
+) -> tuple[dict[str, object], dict[str, object]] | None:
+    """Return the ``(participant, player)`` rows belonging to the local account."""
+    identities = game.get("participantIdentities")
+    participants = game.get("participants")
+    if not isinstance(identities, list) or not isinstance(participants, list):
+        return None
+    for row in identities:
+        if not isinstance(row, dict):
+            continue
+        player = row.get("player")
+        if not isinstance(player, dict) or not _is_local_player(player, identity):
+            continue
+        participant_id = _integer(row.get("participantId"))
         participant = next(
             (
-                row
-                for row in participants
-                if isinstance(row, dict)
-                and _integer(row.get("participantId")) == matching_participant_id
+                p
+                for p in participants
+                if isinstance(p, dict) and _integer(p.get("participantId")) == participant_id
             ),
             None,
         )
-        if participant is None:
-            return None
-        stats = participant.get("stats")
-        if not isinstance(stats, dict):
-            return None
-        result = stats.get("win")
-        if isinstance(result, bool):
-            return result
-        if isinstance(result, str):
-            normalized = result.strip().lower()
-            if normalized in {"win", "won", "victory", "true"}:
-                return True
-            if normalized in {"fail", "loss", "lost", "defeat", "false"}:
-                return False
+        if participant is not None:
+            return participant, player
     return None
+
+
+def _game_level_win(game: dict[str, object]) -> bool | None:
+    win = _parse_win(game.get("gameEndOfGameResult"))
+    if win is None:
+        win = _parse_win(game.get("gameResult"))
+    if win is None:
+        win = _parse_win(game.get("win"))
+    return win
+
+
+def _local_win_from_history(game: dict[str, object], identity: _PlayerIdentity) -> bool | None:
+    matched = _local_history_participant(game, identity)
+    if matched is not None:
+        stats = matched[0].get("stats")
+        if isinstance(stats, dict):
+            win = _parse_win(stats.get("win"))
+            if win is not None:
+                return win
+    # The history endpoint is per-summoner: a game-level result is ours even
+    # when the participant rows cannot be matched (yet).
+    return _game_level_win(game)
+
+
+def _history_position(row: dict[str, object]) -> str | None:
+    timeline = row.get("timeline")
+    timeline = timeline if isinstance(timeline, dict) else {}
+    role = (_string(timeline.get("role")) or "").upper()
+    for source in (row.get("teamPosition"), row.get("individualPosition"), timeline.get("lane")):
+        position = _normalize_position(source)
+        if position in {None, "NONE", "INVALID"}:
+            continue
+        if position == "BOTTOM" and role in {"DUO_SUPPORT", "SUPPORT"}:
+            return "SUPPORT"
+        return position
+    if role in {"DUO_SUPPORT", "SUPPORT"}:
+        return "SUPPORT"
+    if role in {"DUO_CARRY", "CARRY"}:
+        return "BOTTOM"
+    return None
+
+
+def _history_items(row: dict[str, object], stats: dict[str, object]) -> list[int]:
+    raw_items = row.get("items")
+    if not isinstance(raw_items, list):
+        raw_items = [
+            stats.get(f"item{i}") if stats.get(f"item{i}") is not None else stats.get(f"ITEM{i}")
+            for i in range(7)
+        ]
+    return [item for raw in raw_items if (item := _integer(raw)) not in (None, 0)]
+
+
+def _build_review_from_history(
+    game: dict[str, object],
+    *,
+    riot_match_id: str,
+    identity: _PlayerIdentity,
+    queue_id: int | None,
+    game_mode: str | None,
+) -> MatchReviewRecorded | None:
+    """Build the full post-game review from a local match-history entry.
+
+    This is the source used when the League client never shows the post-game
+    screen: the history payload carries every participant's stats, so the
+    scoreboard, team objectives and the local result are all recoverable.
+    """
+    matched = _local_history_participant(game, identity)
+    if matched is None:
+        return None
+    local_participant = matched[0]
+    local_participant_id = _integer(local_participant.get("participantId"))
+    local_team_id = _integer(local_participant.get("teamId"))
+    game_win = _game_level_win(game)
+
+    raw_participants = game.get("participants")
+    if not isinstance(raw_participants, list) or not raw_participants:
+        return None
+
+    participants: list[ReviewParticipant] = []
+    members_by_team: dict[int | None, list[ReviewParticipant]] = {}
+    team_agg: dict[int | None, dict[str, int]] = {}
+    for row in raw_participants:
+        if not isinstance(row, dict):
+            continue
+        stats = row.get("stats")
+        stats = stats if isinstance(stats, dict) else {}
+        win = _parse_win(stats.get("win"))
+        if win is None:
+            win = game_win
+        kills = _stat_int(stats, "CHAMPIONS_KILLED", "kills")
+        participant = ReviewParticipant(
+            team_id=_integer(row.get("teamId")),
+            team_position=_history_position(row),
+            champion_id=_integer(row.get("championId")),
+            is_user=_integer(row.get("participantId")) == local_participant_id,
+            kills=kills,
+            deaths=_stat_int(stats, "NUM_DEATHS", "deaths"),
+            assists=_stat_int(stats, "ASSISTS", "assists"),
+            cs=_stat_int(stats, "MINIONS_KILLED", "minionsKilled")
+            + _stat_int(stats, "NEUTRAL_MINIONS_KILLED", "neutralMinionsKilled"),
+            gold_earned=_stat_int(stats, "GOLD_EARNED", "goldEarned"),
+            damage_to_champions=_stat_int(
+                stats, "TOTAL_DAMAGE_DEALT_TO_CHAMPIONS", "totalDamageDealtToChampions"
+            ),
+            vision_score=_stat_int(stats, "VISION_SCORE", "visionScore"),
+            wards_placed=_stat_int(stats, "WARD_PLACED", "wardsPlaced"),
+            items=_history_items(row, stats),
+            win=win,
+        )
+        participants.append(participant)
+        members_by_team.setdefault(participant.team_id, []).append(participant)
+        aggregate = team_agg.setdefault(
+            participant.team_id,
+            {"kills": 0, "towers": 0, "inhibitors": 0, "dragons": 0, "barons": 0, "heralds": 0},
+        )
+        # Match-history stats are per-player, so team objectives are summed.
+        aggregate["kills"] += kills
+        aggregate["towers"] += _stat_int(stats, "TURRETS_KILLED", "turretKills")
+        aggregate["inhibitors"] += _stat_int(
+            stats, "BARRACKS_KILLED", "inhibitorKills", "INHIBITOR_KILLS"
+        )
+        aggregate["dragons"] += _stat_int(stats, "DRAGON_KILLS", "dragonKills")
+        aggregate["barons"] += _stat_int(stats, "BARON_KILLS", "baronKills")
+        aggregate["heralds"] += _stat_int(stats, "RIFT_HERALD_KILLS", "riftHeraldKills")
+
+    if not participants:
+        return None
+
+    teams = [
+        ReviewTeam(
+            team_id=team_id,
+            is_user_team=team_id is not None and team_id == local_team_id,
+            win=next((m.win for m in members if m.win is not None), None),
+            **team_agg[team_id],
+        )
+        for team_id, members in members_by_team.items()
+    ]
+
+    duration = _integer(game.get("gameDuration")) or _integer(game.get("gameLength"))
+    if duration is not None and duration > 100_000:  # some payloads use ms
+        duration //= 1000
+    started_at = _epoch_to_datetime(game.get("gameCreation"))
+    ended_at = (
+        started_at + timedelta(seconds=duration)
+        if started_at is not None and duration is not None
+        else None
+    )
+    return MatchReviewRecorded(
+        type="match.reviewed",
+        riot_match_id=riot_match_id,
+        queue_id=_integer(game.get("queueId")) or queue_id,
+        game_mode=_string(game.get("gameMode")) or game_mode,
+        started_at=started_at,
+        ended_at=ended_at,
+        duration_seconds=duration,
+        player_win=next((p.win for p in participants if p.is_user), None),
+        participants=participants,
+        teams=teams,
+    )
+
+
+def _epoch_to_datetime(value: object) -> datetime | None:
+    """Convert a game-creation epoch (ms or s) to an aware UTC datetime."""
+    epoch = _integer(value)
+    if epoch is None:
+        return None
+    if epoch > 100_000_000_000:  # milliseconds
+        epoch /= 1000
+    if epoch < 1_000_000_000:  # before 2001-09-09: not a plausible game
+        return None
+    try:
+        return datetime.fromtimestamp(epoch, UTC)
+    except (OSError, OverflowError, ValueError):
+        return None
 
 
 def _build_match_review(
@@ -600,8 +933,8 @@ def _build_match_review(
             participants.append(
                 ReviewParticipant(
                     team_id=team_id,
-                    team_position=_string(player.get("detectedTeamPosition"))
-                    or _string(player.get("selectedPosition")),
+                    team_position=_normalize_position(player.get("detectedTeamPosition"))
+                    or _normalize_position(player.get("selectedPosition")),
                     champion_id=champion_id,
                     is_user=is_user,
                     kills=kills,
