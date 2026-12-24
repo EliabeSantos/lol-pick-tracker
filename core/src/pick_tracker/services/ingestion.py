@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from pick_tracker.database.models import (
     Match,
+    MatchDraftPick,
     MatchReviewSnapshot,
     Player,
     SwapRequest,
@@ -27,6 +28,7 @@ from pick_tracker.database.models import (
 )
 from pick_tracker.domain.events import (
     CoreEvent,
+    DraftPicksRecorded,
     MatchCompleted,
     MatchDiscarded,
     MatchDiscovered,
@@ -196,6 +198,8 @@ class EventIngestor:
                 self._match_discarded(event)
             case MatchReviewRecorded():
                 self._match_reviewed(event)
+            case DraftPicksRecorded():
+                self._draft_picks_recorded(event)
             case SwapRequestDetected():
                 self._swap_detected(event)
             case SwapRequestResolved():
@@ -257,6 +261,32 @@ class EventIngestor:
                 "discarded event for untracked match", extra={"riot_match_id": event.riot_match_id}
             )
 
+    def _draft_picks_recorded(self, event: DraftPicksRecorded) -> None:
+        """Upsert the completed champion picks for a consummated draft."""
+        match = self._get_or_create_match(event.riot_match_id)
+        existing_picks = {pick.action_key: pick for pick in match.draft_picks}
+        for selection in event.picks:
+            pick = existing_picks.get(selection.action_key)
+            if pick is None:
+                pick = MatchDraftPick(
+                    action_key=selection.action_key,
+                    team_side=selection.team_side,
+                    phase_order=selection.phase_order,
+                    slot_in_phase=selection.slot_in_phase,
+                    cell_id=selection.cell_id,
+                    champion_id=selection.champion_id,
+                    position_at_pick=normalize_position(selection.position_at_pick),
+                )
+                match.draft_picks.append(pick)
+                existing_picks[selection.action_key] = pick
+                continue
+            pick.team_side = selection.team_side
+            pick.phase_order = selection.phase_order
+            pick.slot_in_phase = selection.slot_in_phase
+            pick.cell_id = selection.cell_id
+            pick.champion_id = selection.champion_id
+            pick.position_at_pick = normalize_position(selection.position_at_pick)
+
     def _match_reviewed(self, event: MatchReviewRecorded) -> None:
         match = self._get_or_create_match(event.riot_match_id)
         if event.queue_id is not None:
@@ -294,6 +324,7 @@ class EventIngestor:
         snapshot.participants = [row.model_dump(mode="json") for row in event.participants]
         snapshot.teams = [row.model_dump(mode="json") for row in event.teams]
         self._backfill_swap_champions(match, event.participants, snapshot.user_champion_id)
+        self._backfill_draft_pick_positions(match, event.participants)
 
         for participant in event.participants:
             existing = next(
@@ -317,6 +348,35 @@ class EventIngestor:
                 )
             else:
                 existing.win = participant.win
+
+    def _backfill_draft_pick_positions(
+        self,
+        match: Match,
+        participants: list[ReviewParticipant],
+    ) -> None:
+        """Attach post-game lane positions to the champions in draft order."""
+        user = next((row for row in participants if row.is_user), None)
+        if user is None or user.team_id is None:
+            return
+        enemy_team_ids = {
+            row.team_id
+            for row in participants
+            if row.team_id is not None and row.team_id != user.team_id
+        }
+        for pick in match.draft_picks:
+            team_ids = {user.team_id} if pick.team_side == "ally" else enemy_team_ids
+            participant = next(
+                (
+                    row
+                    for row in participants
+                    if row.team_id in team_ids
+                    and row.champion_id == pick.champion_id
+                    and row.team_position
+                ),
+                None,
+            )
+            if participant is not None:
+                pick.final_position = normalize_position(participant.team_position)
 
     def _backfill_swap_champions(
         self,

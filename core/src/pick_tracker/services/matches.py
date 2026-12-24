@@ -14,6 +14,7 @@ from pick_tracker.ipc.payloads import MatchesListPayload
 from pick_tracker.services.dto import (
     MatchPage,
     MatchReview,
+    MatchReviewDraftPick,
     MatchReviewParticipant,
     MatchReviewSwap,
     MatchReviewTeam,
@@ -227,6 +228,20 @@ class MatchService:
                 if snapshot is not None
                 else []
             ),
+            draft_picks=[
+                MatchReviewDraftPick(
+                    team_side=pick.team_side,
+                    phase_order=pick.phase_order,
+                    slot_in_phase=pick.slot_in_phase,
+                    champion_id=pick.champion_id,
+                    position_at_pick=normalize_position(pick.position_at_pick),
+                    final_position=normalize_position(pick.final_position),
+                )
+                for pick in sorted(
+                    match.draft_picks,
+                    key=lambda row: (row.phase_order, row.slot_in_phase, row.id),
+                )
+            ],
             swap_requests=swaps,
         )
 

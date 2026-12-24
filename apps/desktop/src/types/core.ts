@@ -84,6 +84,15 @@ export interface MatchReviewTeam {
   heralds: number
 }
 
+export interface MatchReviewDraftPick {
+  team_side: 'ally' | 'enemy'
+  phase_order: number
+  slot_in_phase: number
+  champion_id: number
+  position_at_pick: string | null
+  final_position: string | null
+}
+
 export interface MatchReviewSwap {
   request_direction: 'incoming' | 'outgoing' | null
   user_position: string | null
@@ -109,6 +118,7 @@ export interface MatchReview {
   player_win: boolean | null
   participants: MatchReviewParticipant[]
   teams: MatchReviewTeam[]
+  draft_picks: MatchReviewDraftPick[]
   swap_requests: MatchReviewSwap[]
 }
 

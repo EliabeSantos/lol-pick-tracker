@@ -16,6 +16,7 @@ __all__ = [
     "LcuStatus",
     "MatchPage",
     "MatchReview",
+    "MatchReviewDraftPick",
     "MatchReviewParticipant",
     "MatchReviewSwap",
     "MatchReviewTeam",
@@ -150,6 +151,15 @@ class MatchReviewTeam(_Dto):
     heralds: int
 
 
+class MatchReviewDraftPick(_Dto):
+    team_side: Literal["ally", "enemy"]
+    phase_order: int
+    slot_in_phase: int
+    champion_id: int
+    position_at_pick: str | None
+    final_position: str | None
+
+
 class MatchReviewSwap(_Dto):
     request_direction: Literal["incoming", "outgoing"] | None
     user_position: str | None
@@ -175,6 +185,7 @@ class MatchReview(_Dto):
     player_win: bool | None
     participants: list[MatchReviewParticipant]
     teams: list[MatchReviewTeam]
+    draft_picks: list[MatchReviewDraftPick]
     swap_requests: list[MatchReviewSwap]
 
 

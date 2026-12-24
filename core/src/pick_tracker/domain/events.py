@@ -15,6 +15,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 __all__ = [
     "CoreEvent",
+    "DraftPickSelection",
+    "DraftPicksRecorded",
     "MatchCompleted",
     "MatchDiscarded",
     "MatchDiscovered",
@@ -119,6 +121,28 @@ class MatchReviewRecorded(_Event):
     teams: list[ReviewTeam] = Field(default_factory=list)
 
 
+class DraftPickSelection(BaseModel):
+    """One completed champion pick in champion-select order."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    action_key: str = Field(min_length=1, max_length=64)
+    team_side: Literal["ally", "enemy"]
+    phase_order: int = Field(ge=1)
+    slot_in_phase: int = Field(ge=1)
+    cell_id: int = Field(ge=0)
+    champion_id: int = Field(gt=0)
+    position_at_pick: str | None = None
+
+
+class DraftPicksRecorded(_Event):
+    """Completed picks from both teams, persisted only after game start."""
+
+    type: Literal["draft.picks_recorded"]
+    riot_match_id: str
+    picks: list[DraftPickSelection] = Field(default_factory=list)
+
+
 class SwapRequestDetected(_Event):
     """A pick-order swap request was observed during champion select."""
 
@@ -149,6 +173,7 @@ CoreEvent = Annotated[
     MatchDiscovered
     | MatchCompleted
     | MatchDiscarded
+    | DraftPicksRecorded
     | MatchReviewRecorded
     | SwapRequestDetected
     | SwapRequestResolved,

@@ -6,8 +6,16 @@ import pytest
 
 from pick_tracker.collectors import MockCollector, create_collector
 from pick_tracker.database import session_scope
-from pick_tracker.database.models import Match, MatchReviewSnapshot, SwapRequest, SwapRequestReview
+from pick_tracker.database.models import (
+    Match,
+    MatchDraftPick,
+    MatchReviewSnapshot,
+    SwapRequest,
+    SwapRequestReview,
+)
 from pick_tracker.domain.events import (
+    DraftPickSelection,
+    DraftPicksRecorded,
     MatchCompleted,
     MatchDiscarded,
     MatchDiscovered,
@@ -60,6 +68,57 @@ class TestEventIngestor:
         assert match.player_win is True
         assert match.duration_seconds == 1500
         assert session.query(Match).count() == 1
+
+    def test_draft_picks_are_upserted_and_matched_to_final_positions(self, session):
+        picks = [
+            DraftPickSelection(
+                action_key="id:101",
+                team_side="ally",
+                phase_order=2,
+                slot_in_phase=1,
+                cell_id=4,
+                champion_id=43,
+                position_at_pick="utility",
+            ),
+            DraftPickSelection(
+                action_key="id:102",
+                team_side="enemy",
+                phase_order=3,
+                slot_in_phase=2,
+                cell_id=9,
+                champion_id=10,
+                position_at_pick="top",
+            ),
+        ]
+        draft_event = DraftPicksRecorded(
+            type="draft.picks_recorded", riot_match_id="LCU-draft", picks=picks
+        )
+        ingestor = EventIngestor(session)
+        ingestor.handle(draft_event)
+        ingestor.handle(draft_event)  # repeated delivery does not duplicate actions
+        ingestor.handle(
+            MatchReviewRecorded(
+                type="match.reviewed",
+                riot_match_id="LCU-draft",
+                player_win=True,
+                participants=[
+                    ReviewParticipant(
+                        team_id=200, team_position="SUPPORT", champion_id=43, is_user=True, win=True
+                    ),
+                    ReviewParticipant(team_id=200, team_position="TOP", champion_id=11, win=True),
+                    ReviewParticipant(team_id=100, team_position="TOP", champion_id=10, win=False),
+                ],
+            )
+        )
+        session.flush()
+
+        saved = session.query(MatchDraftPick).order_by(MatchDraftPick.phase_order).all()
+        assert len(saved) == 2
+        assert saved[0].team_side == "ally"
+        assert saved[0].position_at_pick == "SUPPORT"
+        assert saved[0].final_position == "SUPPORT"
+        assert saved[1].team_side == "enemy"
+        assert saved[1].final_position == "TOP"
 
     def test_swap_detected_then_resolved(self, session):
         ingestor = EventIngestor(session)
@@ -125,15 +184,33 @@ class TestEventIngestor:
             )
         )
         ingestor.handle(
+            DraftPicksRecorded(
+                type="draft.picks_recorded",
+                riot_match_id="LCU-remake",
+                picks=[
+                    DraftPickSelection(
+                        action_key="id:1",
+                        team_side="ally",
+                        phase_order=1,
+                        slot_in_phase=1,
+                        cell_id=0,
+                        champion_id=64,
+                    )
+                ],
+            )
+        )
+        ingestor.handle(
             SwapRequestResolved(type="swap.resolved", riot_match_id="LCU-remake", accepted=True)
         )
         assert session.query(SwapRequest).count() == 1
+        assert session.query(MatchDraftPick).count() == 1
 
         ingestor.handle(MatchDiscarded(type="match.discarded", riot_match_id="LCU-remake"))
         session.flush()
 
         assert session.query(Match).count() == 0
         assert session.query(SwapRequest).count() == 0
+        assert session.query(MatchDraftPick).count() == 0
 
     def test_match_discarded_is_a_noop_for_untracked_match(self, session):
         EventIngestor(session).handle(

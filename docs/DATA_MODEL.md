@@ -31,6 +31,27 @@ DTOs returned over IPC: `core/src/pick_tracker/services/dto.py`.
 | `player_win` | BOOLEAN | yes | `NULL` = result not known yet; indexed |
 | `created_at` | UTCDateTime | no | default `now()` (UTC), SQL default `CURRENT_TIMESTAMP` |
 
+### `match_draft_picks`
+
+One row per completed champion pick, collected for both teams during champion
+select. Picks are buffered until the game starts, so abandoned drafts are not
+stored. `phase_order` is a 1-based pick sequence; picks share a phase only when
+the LCU marks them simultaneous. Post-game participant data fills
+`final_position` for lane-level pick-order comparisons.
+
+| Column | Type | Null | Notes |
+| --- | --- | --- | --- |
+| `id` | INTEGER PK | no | |
+| `match_id` | INTEGER FK → `matches.id` | no | `ON DELETE CASCADE` |
+| `action_key` | VARCHAR(64) | no | unique per match; deduplicates LCU actions |
+| `team_side` | VARCHAR(8) | no | `ally` or `enemy`, relative to the tracked player |
+| `phase_order` | INTEGER | no | 1-based pick order; tied for LCU-confirmed simultaneous picks |
+| `slot_in_phase` | INTEGER | no | stable order within a simultaneous group; not temporal order |
+| `cell_id` | INTEGER | no | temporary champion-select slot, no player identity |
+| `champion_id` | INTEGER | no | completed champion pick |
+| `position_at_pick` | VARCHAR(16) | yes | LCU position when observed |
+| `final_position` | VARCHAR(16) | yes | authoritative post-game lane, when available |
+
 ### `swap_requests`
 
 | Column | Type | Null | Notes |
@@ -81,6 +102,7 @@ Indexes: `ix_swap_requests_match_id`, `ix_swap_requests_accepted`,
 
 ```
 Match 1 ── * SwapRequest     (cascade delete-orphan, lazy="selectin")
+Match 1 ── * MatchDraftPick  (cascade delete-orphan, lazy="selectin")
 Match 1 ── * Player
 Match 1 ── * LanePerformance
 ```

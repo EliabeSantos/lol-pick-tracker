@@ -34,6 +34,7 @@ __all__ = [
     "Base",
     "LanePerformance",
     "Match",
+    "MatchDraftPick",
     "MatchReviewSnapshot",
     "Player",
     "SwapRequest",
@@ -81,6 +82,13 @@ class Match(Base):
         passive_deletes=True,
         lazy="selectin",
     )
+    draft_picks: Mapped[list[MatchDraftPick]] = relationship(
+        back_populates="match",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        lazy="selectin",
+        order_by="(MatchDraftPick.phase_order, MatchDraftPick.slot_in_phase)",
+    )
     players: Mapped[list[Player]] = relationship(
         back_populates="match",
         cascade="all, delete-orphan",
@@ -99,6 +107,35 @@ class Match(Base):
         uselist=False,
         lazy="selectin",
     )
+
+
+class MatchDraftPick(Base):
+    """One completed champion pick observed in the League draft."""
+
+    __tablename__ = "match_draft_picks"
+
+    __table_args__ = (
+        UniqueConstraint("match_id", "action_key", name="uq_match_draft_picks_action"),
+        Index("ix_match_draft_picks_sequence", "match_id", "phase_order", "slot_in_phase"),
+        Index("ix_match_draft_picks_match_position", "match_id", "final_position"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    match_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("matches.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    action_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    team_side: Mapped[str] = mapped_column(String(8), nullable=False)
+    phase_order: Mapped[int] = mapped_column(Integer, nullable=False)
+    slot_in_phase: Mapped[int] = mapped_column(Integer, nullable=False)
+    cell_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    champion_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    position_at_pick: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    final_position: Mapped[str | None] = mapped_column(String(16), nullable=True)
+
+    match: Mapped[Match] = relationship(back_populates="draft_picks")
 
 
 class SwapRequest(Base):

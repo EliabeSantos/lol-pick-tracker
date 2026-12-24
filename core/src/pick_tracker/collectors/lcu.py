@@ -11,6 +11,8 @@ from time import monotonic
 from pick_tracker.collectors.base import Collector, CollectorStatus, EventCallback
 from pick_tracker.domain.events import (
     CoreEvent,
+    DraftPickSelection,
+    DraftPicksRecorded,
     MatchCompleted,
     MatchDiscarded,
     MatchReviewRecorded,
@@ -63,8 +65,9 @@ class LcuCollector(Collector):
         self._lock = threading.Lock()
         self._session_id: str | None = None
         self._observed: dict[str, _ObservedSwap] = {}
-        # Swap events from champion select are held until the game actually
-        # starts. A dodge/abandoned draft must not leave swap rows behind.
+        # Draft picks and swap events are buffered until the game actually
+        # starts. A dodge/abandoned draft must not leave partial rows behind.
+        self._draft_picks: dict[str, DraftPickSelection] = {}
         self._pending_events: list[CoreEvent] = []
         self._current_game_id: str | None = None
         self._current_game_started = False
@@ -169,6 +172,22 @@ class LcuCollector(Collector):
         for event in pending:
             self._emit(event)
 
+    def _queue_draft_picks_for_game(self) -> None:
+        if not self._draft_picks or self._current_game_id is None:
+            return
+        picks = sorted(
+            self._draft_picks.values(),
+            key=lambda pick: (pick.phase_order, pick.slot_in_phase, pick.team_side),
+        )
+        self._queue_event(
+            DraftPicksRecorded(
+                type="draft.picks_recorded",
+                riot_match_id=f"LCU-{self._current_game_id}",
+                picks=picks,
+            )
+        )
+        self._draft_picks.clear()
+
     def _mark_game_started(self, game_id: str | None = None) -> None:
         if game_id is not None:
             if self._current_game_id and self._current_game_id != game_id:
@@ -176,10 +195,12 @@ class LcuCollector(Collector):
                     self._enqueue_recovery(self._current_game_id)
                 else:
                     self._pending_events.clear()
+                    self._draft_picks.clear()
             self._current_game_id = game_id
         if self._current_game_id is None:
             return
         self._current_game_started = True
+        self._queue_draft_picks_for_game()
         self._flush_pending_events()
 
     def _abandon_champion_select(self) -> None:
@@ -188,6 +209,7 @@ class LcuCollector(Collector):
         abandoned_id = self._session_id
         had_swap_activity = bool(self._pending_events)
         self._pending_events.clear()
+        self._draft_picks.clear()
         if self._current_game_id == abandoned_id:
             self._current_game_id = None
         if abandoned_id in self._recovery_queue:
@@ -227,6 +249,7 @@ class LcuCollector(Collector):
                     )
             if not resumed:
                 self._pending_events.clear()
+                self._draft_picks.clear()
                 self._observed.clear()
                 self._current_game_started = False
                 self._recovery_attempts.pop(session_id, None)
@@ -243,6 +266,11 @@ class LcuCollector(Collector):
                 self._current_puuid = _string(user_player.get("puuid")) or self._current_puuid
         with self._lock:
             self._detail = "monitoring champion select"
+
+        for pick in _completed_draft_picks(session):
+            # Keep the latest completed state for each LCU action. This also
+            # handles champion swaps that update an already-completed action.
+            self._draft_picks[pick.action_key] = pick
 
         local_cell_id = _integer(session.get("localPlayerCellId"))
         pick_orders = _pick_orders_by_cell(session)
@@ -696,6 +724,77 @@ def _string(value: object) -> str | None:
 def _session_team(session: dict[str, object]) -> list[dict[str, object]]:
     team = session.get("myTeam")
     return [item for item in team if isinstance(item, dict)] if isinstance(team, list) else []
+
+
+def _completed_draft_picks(session: dict[str, object]) -> list[DraftPickSelection]:
+    """Extract locked picks from both teams while preserving LCU action groups.
+
+    The LCU can place multiple pick actions in one outer ``actions`` group.
+    When ``hasSimultaneousPicks`` is false, each action in that list is still
+    sequential. When true (or absent), picks in one group share a phase and
+    are treated as simultaneous; their slot is only a stable display order.
+    """
+    team_by_cell: dict[int, tuple[str, dict[str, object]]] = {}
+    for field, team_side in (("myTeam", "ally"), ("theirTeam", "enemy")):
+        raw_team = session.get(field)
+        if not isinstance(raw_team, list):
+            continue
+        for player in raw_team:
+            if not isinstance(player, dict):
+                continue
+            cell_id = _integer(player.get("cellId"))
+            if cell_id is not None:
+                team_by_cell[cell_id] = (team_side, player)
+
+    actions = session.get("actions")
+    if not isinstance(actions, list):
+        return []
+    picks: list[DraftPickSelection] = []
+    sequential_picks = session.get("hasSimultaneousPicks") is False
+    phase_order = 0
+    for group in actions:
+        if not isinstance(group, list):
+            continue
+        pick_actions = [
+            action for action in group if isinstance(action, dict) and action.get("type") == "pick"
+        ]
+        if not pick_actions:
+            continue
+        for slot_in_group, action in enumerate(pick_actions, start=1):
+            if sequential_picks:
+                phase_order += 1
+                slot_in_phase = 1
+            else:
+                if slot_in_group == 1:
+                    phase_order += 1
+                slot_in_phase = slot_in_group
+            if action.get("completed") is not True:
+                continue
+            champion_id = _positive_integer(action.get("championId"))
+            cell_id = _integer(action.get("actorCellId"))
+            team_entry = team_by_cell.get(cell_id) if cell_id is not None else None
+            if champion_id is None or cell_id is None or team_entry is None:
+                continue
+            team_side, player = team_entry
+            raw_action_id = action.get("id")
+            if isinstance(raw_action_id, int) and not isinstance(raw_action_id, bool):
+                action_key = f"id:{raw_action_id}"
+            elif isinstance(raw_action_id, str) and 0 < len(raw_action_id.strip()) <= 61:
+                action_key = f"id:{raw_action_id.strip()}"
+            else:
+                action_key = f"slot:{phase_order}:{slot_in_phase}:{cell_id}"
+            picks.append(
+                DraftPickSelection(
+                    action_key=action_key,
+                    team_side=team_side,
+                    phase_order=phase_order,
+                    slot_in_phase=slot_in_phase,
+                    cell_id=cell_id,
+                    champion_id=champion_id,
+                    position_at_pick=_position(player),
+                )
+            )
+    return picks
 
 
 def _player_for_cell(

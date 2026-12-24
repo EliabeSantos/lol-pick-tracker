@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pick_tracker.database.models import (
     LanePerformance,
+    MatchDraftPick,
     MatchReviewSnapshot,
     SwapRequestReview,
 )
@@ -218,6 +219,42 @@ class TestReview:
         assert swap_view.requester_final_pick_order is None
         assert swap_view.user_champion_id == 43
         assert swap_view.counterpart_champion_id == 131
+
+    def test_review_returns_draft_picks_in_phase_order(self, session):
+        match = make_match(session, "LCU-draft-review", player_win=True)
+        session.add_all(
+            [
+                MatchDraftPick(
+                    match_id=match.id,
+                    action_key="id:2",
+                    team_side="enemy",
+                    phase_order=3,
+                    slot_in_phase=2,
+                    cell_id=8,
+                    champion_id=103,
+                    position_at_pick="TOP",
+                    final_position="TOP",
+                ),
+                MatchDraftPick(
+                    match_id=match.id,
+                    action_key="id:1",
+                    team_side="ally",
+                    phase_order=2,
+                    slot_in_phase=1,
+                    cell_id=0,
+                    champion_id=10,
+                    position_at_pick="TOP",
+                    final_position="TOP",
+                ),
+            ]
+        )
+        session.flush()
+
+        review = _service(session).review(match.id)
+
+        assert [pick.champion_id for pick in review.draft_picks] == [10, 103]
+        assert [pick.phase_order for pick in review.draft_picks] == [2, 3]
+        assert [pick.team_side for pick in review.draft_picks] == ["ally", "enemy"]
 
     def test_review_uses_final_participants_over_stale_positive_swap_champion(self, session):
         match = make_match(session, "LCU-22", player_win=False)

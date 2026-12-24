@@ -313,6 +313,11 @@ body {
 .review-panel__heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .review-panel h3 { margin: 1.25rem 0 .5rem; }
 .review-player--user { font-weight: 700; }
+.draft-pick-list { display: flex; flex-wrap: wrap; gap: .8rem; }
+.draft-pick { display: grid; justify-items: start; gap: .25rem; }
+.draft-pick small,
+.swap-pick-orders small { color: var(--text-dim); font-size: 11px; }
+.swap-pick-orders { display: grid; gap: .2rem; }
 
 .bar-row__label {
   color: var(--text-dim);

@@ -65,6 +65,8 @@ The collector records the game ID before launch and keeps it after the client le
 
 Live-client snapshots are still needed to validate request direction, repeat IDs, and when resolved contracts disappear. The match key uses `LCU-<gameId>` because the pregame session does not provide the final Riot match ID; post-game stats and match history are matched back to that local ID.
 
+During champion select, the collector also records each completed `pick` action for both teams. It uses the LCU `hasSimultaneousPicks` flag: when false, multiple pick actions in one group retain their listed sequence; when true, picks in the same group share a phase and are treated as simultaneous. These picks are buffered until the game starts and discarded on a dodge/cancel. Only champion IDs, team side, phase/slot, cell slot, and role labels are retained—no player names, PUUIDs, or account IDs are added to the draft-pick records. The post-game scoreboard enriches picks with final lane positions for lane-level pick-order comparisons. Bans are not collected.
+
 
 ## 4. Compliance considerations
 

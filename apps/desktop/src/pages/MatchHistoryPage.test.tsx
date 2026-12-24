@@ -3,7 +3,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import MatchHistoryPage from './MatchHistoryPage'
 import { coreRequest } from '../services/coreClient'
-import type { MatchPage } from '../types/core'
+import type { MatchPage, MatchReview } from '../types/core'
 
 vi.mock('../services/coreClient', () => ({
   coreRequest: vi.fn(),
@@ -52,6 +52,68 @@ const SEEDED_PAGE: MatchPage = {
   notice: null,
 }
 
+const SEEDED_REVIEW: MatchReview = {
+  match_id: 1,
+  riot_match_id: 'EUW1-1234567890',
+  started_at: '2026-05-01T18:00:00+00:00',
+  ended_at: '2026-05-01T18:25:00+00:00',
+  duration_seconds: 1500,
+  queue_id: 420,
+  game_mode: 'CLASSIC',
+  player_win: true,
+  participants: [],
+  teams: [],
+  swap_requests: [
+    {
+      request_direction: 'incoming',
+      user_position: 'SUPPORT',
+      requester_position: 'MID',
+      user_original_pick_order: 7,
+      requester_original_pick_order: 3,
+      user_final_pick_order: 3,
+      requester_final_pick_order: 7,
+      user_champion_id: 43,
+      counterpart_champion_id: 103,
+      accepted: true,
+      created_at: '2026-05-01T18:00:00+00:00',
+    },
+  ],
+  draft_picks: [
+    {
+      team_side: 'enemy',
+      phase_order: 2,
+      slot_in_phase: 1,
+      champion_id: 103,
+      position_at_pick: 'TOP',
+      final_position: 'TOP',
+    },
+    {
+      team_side: 'ally',
+      phase_order: 3,
+      slot_in_phase: 2,
+      champion_id: 10,
+      position_at_pick: 'TOP',
+      final_position: 'TOP',
+    },
+    {
+      team_side: 'ally',
+      phase_order: 4,
+      slot_in_phase: 1,
+      champion_id: 43,
+      position_at_pick: 'SUPPORT',
+      final_position: 'SUPPORT',
+    },
+    {
+      team_side: 'enemy',
+      phase_order: 4,
+      slot_in_phase: 2,
+      champion_id: 111,
+      position_at_pick: 'SUPPORT',
+      final_position: 'SUPPORT',
+    },
+  ],
+}
+
 beforeEach(() => {
   mockedRequest.mockResolvedValue(EMPTY_PAGE)
 })
@@ -87,6 +149,28 @@ describe('MatchHistoryPage', () => {
     expect(within(table).getByText('Win')).toBeInTheDocument()
     expect(within(table).getByText('#64')).toBeInTheDocument()
     expect(within(table).getByText('Unknown')).toBeInTheDocument()
+  })
+
+  it('shows draft phases and lane pick timing in the review', async () => {
+    const user = userEvent.setup()
+    mockedRequest.mockImplementation(async (method) => {
+      return (method === 'matches.list' ? SEEDED_PAGE : SEEDED_REVIEW) as never
+    })
+    render(<MatchHistoryPage />)
+
+    const reviewButtons = await screen.findAllByRole('button', { name: 'Open review' })
+    await user.click(reviewButtons[0])
+
+    expect(await screen.findByText('Lane pick timing')).toBeInTheDocument()
+    expect(screen.getByText('Your team picked later')).toBeInTheDocument()
+    expect(screen.getByText('Same phase')).toBeInTheDocument()
+    expect(screen.getByText('Champion pick order')).toBeInTheDocument()
+    expect(screen.getByText('#2 · Top')).toBeInTheDocument()
+    expect(screen.getByText('#3 · Top')).toBeInTheDocument()
+    expect(screen.getByText('You: 7 → 3')).toBeInTheDocument()
+    expect(screen.getByText('Requester: 3 → 7')).toBeInTheDocument()
+    expect(screen.getAllByText('Accepted')).toHaveLength(3)
+    expect(screen.getByText('No post-game scoreboard was captured for this match. Reviews are collected while the League client remains open after the game.')).toBeInTheDocument()
   })
 
   it('re-queries when the swap filter changes', async () => {

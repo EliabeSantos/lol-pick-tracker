@@ -5,6 +5,7 @@ from pick_tracker.database.models import (
     Base,
     LanePerformance,
     Match,
+    MatchDraftPick,
     Player,
     SwapRequest,
 )
@@ -14,6 +15,7 @@ __all__ = [
     "Base",
     "LanePerformance",
     "Match",
+    "MatchDraftPick",
     "Player",
     "SwapRequest",
     "UTCDateTime",

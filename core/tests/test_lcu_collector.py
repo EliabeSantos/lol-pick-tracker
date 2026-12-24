@@ -245,6 +245,54 @@ def swap_player_cells(session: dict[str, object], cell_a: int, cell_b: int) -> N
     )
 
 
+def draft_pick_session(
+    game_id: int = 111, *, has_simultaneous_picks: bool = True
+) -> dict[str, object]:
+    positions = ("top", "jungle", "middle", "bottom", "utility")
+    ally_champions = (10, 11, 99, 29, 43)
+    enemy_champions = (103, 64, 157, 22, 111)
+
+    def team(cells: range) -> list[dict[str, object]]:
+        return [
+            {
+                "cellId": cell_id,
+                "assignedPosition": position,
+                "championId": 0,
+                "championPickIntent": 0,
+            }
+            for cell_id, position in zip(cells, positions, strict=True)
+        ]
+
+    def pick_action(action_id: int, cell_id: int, champion_id: int, *, completed: bool = True):
+        return {
+            "id": action_id,
+            "actorCellId": cell_id,
+            "type": "pick",
+            "pickTurn": 0,
+            "championId": champion_id,
+            "completed": completed,
+        }
+
+    return {
+        "gameId": game_id,
+        "localPlayerCellId": 0,
+        "hasSimultaneousPicks": has_simultaneous_picks,
+        "myTeam": team(range(5)),
+        "theirTeam": team(range(5, 10)),
+        "actions": [
+            [{"id": 1, "actorCellId": 0, "type": "ban", "completed": True}],
+            [pick_action(100, 0, ally_champions[0]), pick_action(105, 5, enemy_champions[0])],
+            [pick_action(101, 1, ally_champions[1]), pick_action(106, 6, enemy_champions[1])],
+            [pick_action(102, 2, ally_champions[2]), pick_action(107, 7, enemy_champions[2])],
+            [pick_action(103, 3, ally_champions[3]), pick_action(108, 8, enemy_champions[3])],
+            [
+                pick_action(104, 4, ally_champions[4], completed=False),
+                pick_action(109, 9, enemy_champions[4]),
+            ],
+        ],
+    }
+
+
 def enter_live_game(client: FakeLcuClient, game_id: int) -> None:
     client.phase = "InProgress"
     client.flow = {
@@ -599,6 +647,81 @@ class TestChampionSelectSwaps:
         assert resolved.accepted is False
         assert resolved.user_final_pick_order == 9
         assert resolved.requester_final_pick_order == 1
+
+
+class TestDraftPickCollection:
+    def test_completed_picks_from_both_teams_keep_phase_groups(
+        self, client: FakeLcuClient, harness
+    ):
+        collector, events = harness
+        session = draft_pick_session()
+        client.phase = "ChampSelect"
+        client.champ = session
+        client.swaps = []
+
+        collector._poll()
+        assert events == []  # draft picks are provisional until the game starts
+        assert len(collector._draft_picks) == 9  # hovered/incomplete pick is ignored
+
+        actions = session["actions"]
+        assert isinstance(actions, list)
+        final_group = actions[-1]
+        assert isinstance(final_group, list)
+        final_group[0]["completed"] = True
+        collector._poll()
+        assert len(collector._draft_picks) == 10
+
+        enter_live_game(client, 111)
+        collector._poll()
+
+        assert [event.type for event in events] == ["draft.picks_recorded"]
+        event = events[0]
+        assert event.riot_match_id == "LCU-111"
+        assert len(event.picks) == 10
+        first_phase = [pick for pick in event.picks if pick.phase_order == 1]
+        assert [(pick.team_side, pick.champion_id) for pick in first_phase] == [
+            ("ally", 10),
+            ("enemy", 103),
+        ]
+        assert {pick.slot_in_phase for pick in first_phase} == {1, 2}
+        assert first_phase[0].position_at_pick == "TOP"
+        assert first_phase[1].position_at_pick == "TOP"
+        assert event.picks[-1].team_side == "enemy"
+        assert event.picks[-1].champion_id == 111
+
+        collector._poll()
+        assert len(events) == 1
+
+    def test_sequential_picks_inside_one_lcu_group_get_distinct_orders(self):
+        session = draft_pick_session(has_simultaneous_picks=False)
+        actions = session["actions"]
+        assert isinstance(actions, list)
+        final_group = actions[-1]
+        assert isinstance(final_group, list)
+        final_group[0]["completed"] = True
+
+        picks = lcu_module._completed_draft_picks(session)
+
+        assert len(picks) == 10
+        assert [pick.phase_order for pick in picks] == list(range(1, 11))
+        assert all(pick.slot_in_phase == 1 for pick in picks)
+        # The LCU puts these two sequential actions in one outer group; the
+        # explicit flag says they are distinct picks, not a simultaneous pair.
+        assert [(pick.cell_id, pick.phase_order) for pick in picks[2:4]] == [(1, 3), (6, 4)]
+
+    def test_unstarted_draft_discards_buffered_picks(self, client: FakeLcuClient, harness):
+        collector, events = harness
+        client.phase = "ChampSelect"
+        client.champ = draft_pick_session()
+        client.swaps = []
+        collector._poll()
+        assert len(collector._draft_picks) == 9
+
+        client.phase = "Lobby"
+        collector._poll()
+
+        assert events == []
+        assert collector._draft_picks == {}
 
 
 class TestAbandonedChampionSelect:
