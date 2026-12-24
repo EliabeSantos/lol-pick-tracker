@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import Sidebar, { type PageId } from './components/Sidebar'
-import { t, type TranslationKey, useLocale } from './i18n'
+import { t, type TranslationKey } from './i18n'
 import MatchHistoryPage from './pages/MatchHistoryPage'
 import OverviewPage from './pages/OverviewPage'
 import SettingsPage from './pages/SettingsPage'

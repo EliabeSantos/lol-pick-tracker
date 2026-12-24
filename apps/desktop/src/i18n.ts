@@ -515,12 +515,6 @@ export function subscribeLocale(listener: () => void): () => void {
   }
 }
 
-export function useLocale(): UiLocale {
-  // The locale can change at runtime (e.g. via the settings language
-  // selector), so components re-render through this hook when it changes.
-  return useSyncExternalStore(subscribeLocale, getLocale)
-}
-
 export function languageName(): string {
   return currentLocale === 'pt-BR'
     ? portugueseBrazil['settings.languagePortuguese']
