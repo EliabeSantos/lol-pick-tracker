@@ -24,7 +24,7 @@ export default function App() {
       try {
         // Check if updater feature is available in this Tauri build
         if (!window.__TAURI__?.updater) {
-          console.log('Updater feature not enabled in this Tauri build')
+          console.warn('Updater feature not enabled in this Tauri build')
           setCheckingUpdate(false)
           return
         }
