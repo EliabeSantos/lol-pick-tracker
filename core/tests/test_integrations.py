@@ -154,3 +154,38 @@ class TestUnavailableClients:
         assert config.api_key == "k"
         assert config.region == "br1"
         assert config.configured is True
+
+
+class _ActiveGameClient:
+    def __init__(self, phase, *, session=None, champ=None):
+        self.phase = phase
+        self.session = session or {}
+        self.champ = champ or {}
+
+    def gameflow_phase(self):
+        return self.phase
+
+    def gameflow_session(self):
+        return self.session
+
+    def champ_select_session(self):
+        return self.champ
+
+
+class TestActiveGameId:
+    def test_reads_game_id_from_live_gameflow(self):
+        client = _ActiveGameClient("InProgress", session={"gameData": {"gameId": 3317612496}})
+        assert lcu.current_active_game_id(client) == "3317612496"
+
+    def test_reads_game_id_from_champion_select(self):
+        client = _ActiveGameClient("ChampSelect", champ={"gameId": 3317607596})
+        assert lcu.current_active_game_id(client) == "3317607596"
+
+    def test_returns_none_in_lobby_or_on_client_error(self):
+        assert lcu.current_active_game_id(_ActiveGameClient("Lobby")) is None
+
+        class FailingClient(_ActiveGameClient):
+            def gameflow_phase(self):
+                raise IntegrationUnavailable("offline")
+
+        assert lcu.current_active_game_id(FailingClient("InProgress")) is None

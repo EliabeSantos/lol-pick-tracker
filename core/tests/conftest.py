@@ -57,6 +57,7 @@ def isolated_lcu_probe(monkeypatch) -> None:
             lockfile_path="(not configured)", lockfile_found=False, running=False
         ),
     )
+    monkeypatch.setattr(core_module, "current_active_game_id", lambda: None)
 
 
 def make_match(

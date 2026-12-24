@@ -47,6 +47,7 @@ __all__ = [
     "LcuConnectionProbe",
     "LocalLcuClient",
     "UnavailableLcuClient",
+    "current_active_game_id",
     "default_lockfile_path",
     "parse_lockfile",
     "probe_lockfile",
@@ -377,3 +378,35 @@ def _lcu_ssl_context() -> ssl.SSLContext:
 def create_lcu_client() -> LcuClient:
     """Create a client that only reads the local LCU REST API."""
     return LocalLcuClient()
+
+
+def current_active_game_id(client: LcuClient | None = None) -> str | None:
+    """Return the game/draft ID currently open in the client, if any.
+
+    Used at startup to keep swap rows of a game that is still in progress
+    when the app restarts mid-match. Read-only and best-effort: any client
+    error simply yields ``None``.
+    """
+    active = client or create_lcu_client()
+    try:
+        phase = active.gameflow_phase()
+        if phase == "ChampSelect":
+            session = active.champ_select_session()
+            game_id = session.get("gameId")
+        elif phase in {
+            "InProgress",
+            "Reconnect",
+            "PreEndOfGame",
+            "EndOfGame",
+            "WaitingForStats",
+        }:
+            flow = active.gameflow_session()
+            game_data = flow.get("gameData")
+            game_id = game_data.get("gameId") if isinstance(game_data, dict) else None
+        else:
+            return None
+        if isinstance(game_id, (int, str)) and str(game_id).strip() not in {"", "0"}:
+            return str(game_id).strip()
+        return None
+    except (IntegrationError, OSError):
+        return None

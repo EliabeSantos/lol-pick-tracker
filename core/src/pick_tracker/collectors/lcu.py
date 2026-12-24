@@ -12,13 +12,15 @@ from pick_tracker.collectors.base import Collector, CollectorStatus, EventCallba
 from pick_tracker.domain.events import (
     CoreEvent,
     MatchCompleted,
-    MatchDiscovered,
+    MatchDiscarded,
     MatchReviewRecorded,
     ReviewParticipant,
     ReviewTeam,
     SwapRequestDetected,
     SwapRequestResolved,
 )
+from pick_tracker.domain.positions import normalize_position
+from pick_tracker.domain.rules import is_remake_duration
 from pick_tracker.integrations.lcu import IntegrationUnavailable, LcuClient, create_lcu_client
 
 __all__ = ["LcuCollector"]
@@ -26,7 +28,8 @@ __all__ = ["LcuCollector"]
 logger = logging.getLogger(__name__)
 POLL_INTERVAL_SECONDS = 0.8
 ACTIVE_SWAP_STATES = {"SENT", "RECEIVED"}
-RESOLVED_SWAP_STATES = {"ACCEPTED", "DECLINED", "INVALID"}
+ACCEPTED_SWAP_STATES = {"ACCEPTED"}
+REJECTED_SWAP_STATES = {"DECLINED", "CANCELLED"}
 SWAP_RESOLUTION_GRACE_SECONDS = 1.6
 RECOVERY_RETRY_SECONDS = 5.0
 MAX_RECOVERY_ATTEMPTS = 180  # 15 minutes of retries at the throttle above
@@ -38,7 +41,9 @@ class _ObservedSwap:
     state: str
     local_cell_id: int | None
     other_cell_id: int | None
-    initial_pick_turns: tuple[tuple[int, ...] | None, tuple[int, ...] | None]
+    local_player_key: str | None
+    other_player_key: str | None
+    initial_pick_orders: tuple[tuple[int, ...] | None, tuple[int, ...] | None]
     request_direction: str | None
     user_position: str | None
     requester_position: str | None
@@ -58,8 +63,11 @@ class LcuCollector(Collector):
         self._lock = threading.Lock()
         self._session_id: str | None = None
         self._observed: dict[str, _ObservedSwap] = {}
+        # Swap events from champion select are held until the game actually
+        # starts. A dodge/abandoned draft must not leave swap rows behind.
+        self._pending_events: list[CoreEvent] = []
         self._current_game_id: str | None = None
-        self._discovered_game_id: str | None = None
+        self._current_game_started = False
         # Games whose result/review is still being recovered from local
         # sources, plus the per-game bookkeeping that drives those attempts.
         self._recovery_queue: list[str] = []
@@ -125,23 +133,72 @@ class LcuCollector(Collector):
         elif phase in {"InProgress", "Reconnect"}:
             self._poll_live_game()
         elif phase in {"PreEndOfGame", "EndOfGame", "WaitingForStats"}:
-            pass  # recovery below reads both local result sources
+            # If a draft jumped straight to post-game, the game did happen.
+            self._mark_game_started()
+        elif phase is None:
+            # Transient gameflow gap: keep draft state so a brief 404 does
+            # not throw away swaps that belong to the starting game.
+            with self._lock:
+                self._detail = "fase do League indisponível; aguardando o cliente"
         else:
+            self._abandon_champion_select()
             with self._lock:
                 self._session_id = None
                 self._observed.clear()
-                if phase is None:
-                    self._detail = "fase do League indisponível; aguardando o cliente"
-                else:
-                    self._detail = f"aguardando seleção de campeões (fase: {phase})"
+                self._detail = f"aguardando seleção de campeões (fase: {phase})"
         # Once the game is over (any phase other than champ select / live
         # game), recover the result without depending on the post-game
-        # screen: the client may jump straight back to the menu.
-        if phase not in {"ChampSelect", "InProgress", "Reconnect"} and self._current_game_id:
+        # screen: the client may jump straight back to the menu. Only games
+        # that actually started enter recovery; dodged drafts never do.
+        if (
+            phase not in {"ChampSelect", "InProgress", "Reconnect"}
+            and self._current_game_id
+            and self._current_game_started
+        ):
             self._enqueue_recovery(self._current_game_id)
         # Older games still pending (e.g. the client opened a new draft
         # before history synced) keep retrying from local history.
         self._process_recovery_queue()
+
+    def _queue_event(self, event: CoreEvent) -> None:
+        self._pending_events.append(event)
+
+    def _flush_pending_events(self) -> None:
+        pending = self._pending_events
+        self._pending_events = []
+        for event in pending:
+            self._emit(event)
+
+    def _mark_game_started(self, game_id: str | None = None) -> None:
+        if game_id is not None:
+            if self._current_game_id and self._current_game_id != game_id:
+                if self._current_game_started:
+                    self._enqueue_recovery(self._current_game_id)
+                else:
+                    self._pending_events.clear()
+            self._current_game_id = game_id
+        if self._current_game_id is None:
+            return
+        self._current_game_started = True
+        self._flush_pending_events()
+
+    def _abandon_champion_select(self) -> None:
+        if self._session_id is None or self._current_game_started:
+            return
+        abandoned_id = self._session_id
+        had_swap_activity = bool(self._pending_events)
+        self._pending_events.clear()
+        if self._current_game_id == abandoned_id:
+            self._current_game_id = None
+        if abandoned_id in self._recovery_queue:
+            self._recovery_queue.remove(abandoned_id)
+        self._recovery_attempts.pop(abandoned_id, None)
+        logger.info(
+            "champion select abandoned before game start",
+            extra={"game_id": abandoned_id},
+        )
+        if had_swap_activity:
+            self._emit(MatchDiscarded(type="match.discarded", riot_match_id=f"LCU-{abandoned_id}"))
 
     def _poll_champion_select(self) -> None:
 
@@ -149,8 +206,6 @@ class LcuCollector(Collector):
         game_id = session.get("gameId")
         if not game_id:
             with self._lock:
-                self._session_id = None
-                self._observed.clear()
                 self._detail = "waiting for champion select"
             return
 
@@ -159,12 +214,24 @@ class LcuCollector(Collector):
             # The client may skip every post-game phase and open a new draft.
             # Queue the previous match so its result keeps being recovered
             # from the local sources while the new draft runs.
+            resumed = self._current_game_id == session_id and not self._current_game_started
             if self._current_game_id and self._current_game_id != session_id:
-                self._enqueue_recovery(self._current_game_id)
+                if self._current_game_started:
+                    self._enqueue_recovery(self._current_game_id)
+                elif self._pending_events:
+                    self._emit(
+                        MatchDiscarded(
+                            type="match.discarded",
+                            riot_match_id=f"LCU-{self._current_game_id}",
+                        )
+                    )
+            if not resumed:
+                self._pending_events.clear()
+                self._observed.clear()
+                self._current_game_started = False
+                self._recovery_attempts.pop(session_id, None)
             self._session_id = session_id
-            self._observed.clear()
             self._current_game_id = session_id
-            self._recovery_attempts.pop(session_id, None)
             self._current_queue_id = _integer(session.get("queueId"))
             self._current_game_mode = _string(session.get("gameMode"))
             user_player = _player_for_cell(
@@ -178,10 +245,11 @@ class LcuCollector(Collector):
             self._detail = "monitoring champion select"
 
         local_cell_id = _integer(session.get("localPlayerCellId"))
-        pick_turns = _pick_turns_by_cell(session)
         pick_orders = _pick_orders_by_cell(session)
         my_team = _session_team(session)
         user_player = _player_for_cell(my_team, local_cell_id)
+        user_position = _position(user_player)
+        user_champion_id = _champion_id_for_cell(session, my_team, local_cell_id)
         contracts = self._client.pick_order_swaps()
         current_ids: set[str] = set()
         now = monotonic()
@@ -195,31 +263,31 @@ class LcuCollector(Collector):
             current_ids.add(key)
             other_cell_id = _integer(contract.get("cellId"))
             observed = self._observed.get(key)
+            other_player = _player_for_cell(my_team, other_cell_id)
+            counterpart_champion_id = _champion_id_for_cell(session, my_team, other_cell_id)
 
-            if state in ACTIVE_SWAP_STATES and observed is None:
-                pair = _pick_turn_pair(local_cell_id, other_cell_id, pick_turns)
+            if observed is None:
+                if state not in ACTIVE_SWAP_STATES:
+                    continue
+                pair = _pick_order_pair(local_cell_id, other_cell_id, pick_orders)
                 request_direction = "outgoing" if state == "SENT" else "incoming"
                 requester_cell_id = local_cell_id if state == "SENT" else other_cell_id
                 requester = _player_for_cell(my_team, requester_cell_id)
-                counterpart = _player_for_cell(my_team, other_cell_id)
-                user_position = _position(user_player)
                 requester_position = _position(requester)
-                user_champion_id = _integer(user_player.get("championId")) if user_player else None
-                counterpart_champion_id = (
-                    _integer(counterpart.get("championId")) if counterpart else None
-                )
                 self._observed[key] = _ObservedSwap(
                     state=state,
                     local_cell_id=local_cell_id,
                     other_cell_id=other_cell_id,
-                    initial_pick_turns=pair,
+                    local_player_key=_player_key(user_player),
+                    other_player_key=_player_key(other_player),
+                    initial_pick_orders=pair,
                     request_direction=request_direction,
                     user_position=user_position,
                     requester_position=requester_position,
                     user_champion_id=user_champion_id,
                     counterpart_champion_id=counterpart_champion_id,
                 )
-                self._emit(
+                self._queue_event(
                     SwapRequestDetected(
                         type="swap.requested",
                         riot_match_id=f"LCU-{session_id}",
@@ -232,43 +300,80 @@ class LcuCollector(Collector):
                         counterpart_champion_id=counterpart_champion_id,
                     )
                 )
-            elif observed is None:
-                continue
-            elif state in RESOLVED_SWAP_STATES:
-                accepted = (
-                    True
-                    if state == "ACCEPTED"
-                    else False
-                    if state in {"DECLINED", "INVALID"}
-                    else _pick_order_changed(observed, pick_turns)
+                logger.info(
+                    "swap request observed",
+                    extra={
+                        "session_id": session_id,
+                        "contract_id": key,
+                        "state": state,
+                        "direction": request_direction,
+                        "local_cell_id": local_cell_id,
+                        "other_cell_id": other_cell_id,
+                        "user_position": user_position,
+                        "requester_position": requester_position,
+                    },
                 )
-                self._emit_resolution(observed, accepted, session_id, pick_orders)
+                continue
+
+            if state != observed.state:
+                logger.info(
+                    "swap contract state changed",
+                    extra={
+                        "session_id": session_id,
+                        "contract_id": key,
+                        "from": observed.state,
+                        "to": state,
+                        "local_cell_id": local_cell_id,
+                        "other_cell_id": other_cell_id,
+                        "local_cell_moved": local_cell_id != observed.local_cell_id,
+                    },
+                )
+
+            if state in ACTIVE_SWAP_STATES:
+                _refresh_swap_champions(observed, session, my_team)
+                observed.state = state
+                observed.resolution_started_at = None
+            elif state in ACCEPTED_SWAP_STATES:
+                self._emit_resolution(observed, True, session_id, pick_orders, session, my_team)
                 self._observed.pop(key, None)
-            elif state == "AVAILABLE":
-                if _pick_order_changed(observed, pick_turns):
-                    self._emit_resolution(observed, True, session_id, pick_orders)
+            elif state in REJECTED_SWAP_STATES:
+                self._emit_resolution(observed, False, session_id, pick_orders, session, my_team)
+                self._observed.pop(key, None)
+            else:
+                # AVAILABLE/INVALID/BUSY and other transitional states can
+                # follow an accepted pick-order swap whose contract is about
+                # to disappear. Check whether the players actually exchanged
+                # pick orders (including LCU swapping their cell IDs) before
+                # treating the request as declined.
+                _refresh_swap_champions(observed, session, my_team)
+                if _pick_order_changed(observed, session, pick_orders, my_team):
+                    self._emit_resolution(observed, True, session_id, pick_orders, session, my_team)
                     self._observed.pop(key, None)
                 elif observed.resolution_started_at is None:
                     observed.state = state
                     observed.resolution_started_at = now
                 elif now - observed.resolution_started_at >= SWAP_RESOLUTION_GRACE_SECONDS:
-                    self._emit_resolution(observed, False, session_id, pick_orders)
+                    self._emit_resolution(
+                        observed, False, session_id, pick_orders, session, my_team
+                    )
                     self._observed.pop(key, None)
 
         # Some LCU builds remove a completed contract instead of returning it
         # in AVAILABLE/INVALID state. Allow session data one extra poll to
         # reflect the new pick order before treating disappearance as decline.
         for key, observed in list(self._observed.items()):
-            if key in current_ids or observed.state not in ACTIVE_SWAP_STATES | {"AVAILABLE"}:
+            if key in current_ids:
                 continue
-            if _pick_order_changed(observed, pick_turns):
-                self._emit_resolution(observed, True, session_id, pick_orders)
+            _refresh_swap_champions(observed, session, my_team)
+            if _pick_order_changed(observed, session, pick_orders, my_team):
+                self._emit_resolution(observed, True, session_id, pick_orders, session, my_team)
                 self._observed.pop(key, None)
             elif observed.resolution_started_at is None:
                 observed.resolution_started_at = now
-                observed.state = "AVAILABLE"
+                if observed.state in ACTIVE_SWAP_STATES:
+                    observed.state = "AVAILABLE"
             elif now - observed.resolution_started_at >= SWAP_RESOLUTION_GRACE_SECONDS:
-                self._emit_resolution(observed, False, session_id, pick_orders)
+                self._emit_resolution(observed, False, session_id, pick_orders, session, my_team)
                 self._observed.pop(key, None)
 
     def _poll_live_game(self) -> None:
@@ -279,10 +384,9 @@ class LcuCollector(Collector):
         if not raw_game_id:
             return
         game_id = str(raw_game_id)
-        if self._current_game_id and self._current_game_id != game_id:
-            # The tracked ID changed (rare, but never drop the old one).
-            self._enqueue_recovery(self._current_game_id)
-        self._current_game_id = game_id
+        # Entering a live game confirms the draft was consummated; only now
+        # are the swap events collected during champion select persisted.
+        self._mark_game_started(game_id)
 
         queue = game_data.get("queue")
         queue = queue if isinstance(queue, dict) else {}
@@ -290,17 +394,9 @@ class LcuCollector(Collector):
         game_map = flow.get("map")
         game_map = game_map if isinstance(game_map, dict) else {}
         self._current_game_mode = _string(game_map.get("gameMode")) or self._current_game_mode
-        if game_id != self._discovered_game_id:
-            self._discovered_game_id = game_id
-            self._emit(
-                MatchDiscovered(
-                    type="match.discovered",
-                    riot_match_id=f"LCU-{game_id}",
-                    queue_id=self._current_queue_id,
-                    game_mode=self._current_game_mode,
-                    started_at=datetime.now(UTC),
-                )
-            )
+        # Deliberately no event here: the match is persisted only once it
+        # finishes (review/completion) or when champion-select swaps were
+        # observed, never as an in-progress row in Match History.
         with self._lock:
             self._detail = "coletando partida; revisão será salva após o jogo"
 
@@ -379,6 +475,17 @@ class LcuCollector(Collector):
                 with self._lock:
                     self._detail = "aguardando resultado no histórico local do League"
 
+    def _discard_remake(self, game_id: str) -> None:
+        """Drop a remake/aborted game everywhere (history, swaps and stats)."""
+        if game_id in self._recovery_reviewed and game_id in self._recovery_completed:
+            return
+        self._recovery_reviewed.add(game_id)
+        self._recovery_completed.add(game_id)
+        logger.info("remake game discarded", extra={"game_id": game_id})
+        self._emit(MatchDiscarded(type="match.discarded", riot_match_id=f"LCU-{game_id}"))
+        with self._lock:
+            self._detail = "remake descartado do histórico"
+
     def _try_end_of_game_stats(
         self,
         game_id: str,
@@ -391,12 +498,20 @@ class LcuCollector(Collector):
         payload_game_id = _integer(stats.get("gameId"))
         if payload_game_id is not None and str(payload_game_id) != game_id:
             return
+        if _eog_is_remake(stats):
+            self._discard_remake(game_id)
+            return
         game_data = flow.get("gameData")
         game_data = game_data if isinstance(game_data, dict) else {}
         queue = game_data.get("queue")
         queue = queue if isinstance(queue, dict) else {}
         game_map = flow.get("map")
         game_map = game_map if isinstance(game_map, dict) else {}
+        identity = _PlayerIdentity(
+            summoner_id=self._current_summoner_id,
+            puuid=self._current_puuid,
+            name=self._current_summoner_name,
+        )
         event = _build_match_review(
             stats,
             riot_match_id=f"LCU-{game_id}",
@@ -406,14 +521,13 @@ class LcuCollector(Collector):
             game_mode=_string(stats.get("gameMode"))
             or _string(game_map.get("gameMode"))
             or self._current_game_mode,
+            identity=identity,
         )
         if event is None:
             return
         self._recovery_reviewed.add(game_id)
         if event.player_win is not None:
             self._recovery_completed.add(game_id)
-        if game_id == self._current_game_id:
-            self._discovered_game_id = game_id
         self._emit(event)
         with self._lock:
             self._detail = "revisão da partida salva"
@@ -430,6 +544,9 @@ class LcuCollector(Collector):
         game = _find_history_game(history, game_id)
         if game is None:
             return False
+        if _history_is_remake(game):
+            self._discard_remake(game_id)
+            return True
         identity = _PlayerIdentity(
             summoner_id=self._current_summoner_id,
             puuid=self._current_puuid,
@@ -445,8 +562,6 @@ class LcuCollector(Collector):
         if event is not None:
             self._recovery_reviewed.add(game_id)
             self._recovery_completed.add(game_id)
-            if game_id == self._current_game_id:
-                self._discovered_game_id = game_id
             self._emit(event)
             with self._lock:
                 self._detail = "revisão recuperada do histórico local do League"
@@ -504,20 +619,42 @@ class LcuCollector(Collector):
         accepted: bool,
         session_id: str,
         pick_orders: dict[int, tuple[int, ...]],
+        session: dict[str, object],
+        team: list[dict[str, object]],
     ) -> None:
+        _refresh_swap_champions(observed, session, team)
+        user_cell_id, counterpart_cell_id = _current_swap_cells(observed, session, team)
         requester_cell_id = (
-            observed.local_cell_id
-            if observed.request_direction == "outgoing"
-            else observed.other_cell_id
+            user_cell_id if observed.request_direction == "outgoing" else counterpart_cell_id
         )
-        self._emit(
+        user_final = _first_order(pick_orders, user_cell_id)
+        requester_final = _first_order(pick_orders, requester_cell_id)
+        self._queue_event(
             SwapRequestResolved(
                 type="swap.resolved",
                 riot_match_id=f"LCU-{session_id}",
                 accepted=accepted,
-                user_final_pick_order=_first_order(pick_orders, observed.local_cell_id),
-                requester_final_pick_order=_first_order(pick_orders, requester_cell_id),
+                user_final_pick_order=user_final,
+                requester_final_pick_order=requester_final,
+                user_champion_id=observed.user_champion_id,
+                counterpart_champion_id=observed.counterpart_champion_id,
             )
+        )
+        logger.info(
+            "swap request resolved",
+            extra={
+                "session_id": session_id,
+                "accepted": accepted,
+                "direction": observed.request_direction,
+                "local_cell_before": observed.local_cell_id,
+                "other_cell_before": observed.other_cell_id,
+                "local_cell_after": user_cell_id,
+                "other_cell_after": counterpart_cell_id,
+                "user_final_pick_order": user_final,
+                "requester_final_pick_order": requester_final,
+                "user_champion_id": observed.user_champion_id,
+                "counterpart_champion_id": observed.counterpart_champion_id,
+            },
         )
 
     def _emit(self, event: CoreEvent) -> None:
@@ -544,6 +681,14 @@ def _integer(value: object) -> int | None:
     return None
 
 
+def _positive_integer(value: object) -> int | None:
+    """Treat 0/negative placeholders as unknown instead of valid values."""
+    number = _integer(value)
+    if number is None or number <= 0:
+        return None
+    return number
+
+
 def _string(value: object) -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
 
@@ -559,17 +704,97 @@ def _player_for_cell(
     return next((player for player in team if _integer(player.get("cellId")) == cell_id), None)
 
 
+def _player_key(player: dict[str, object] | None) -> str | None:
+    """Stable player identifier across LCU cell-ID swaps.
+
+    Accepting a pick-order swap reassigns the players' ``cellId`` values (and
+    ``localPlayerCellId``); the PUUID/obfuscated identifiers stay with the
+    player, so they let us follow who now owns which pick slot.
+    """
+    if player is None:
+        return None
+    for field, prefix in (("puuid", "puuid:"), ("obfuscatedPuuid", "opuuid:")):
+        value = _string(player.get(field))
+        if value:
+            return prefix + value
+    for field, prefix in (("summonerId", "sid:"), ("obfuscatedSummonerId", "osid:")):
+        value = _positive_integer(player.get(field))
+        if value is not None:
+            return prefix + str(value)
+    return None
+
+
+def _cell_for_player_key(team: list[dict[str, object]], key: str | None) -> int | None:
+    if key is None:
+        return None
+    for player in team:
+        if _player_key(player) != key:
+            continue
+        cell_id = _integer(player.get("cellId"))
+        if cell_id is not None:
+            return cell_id
+    return None
+
+
+def _current_swap_cells(
+    observed: _ObservedSwap,
+    session: dict[str, object],
+    team: list[dict[str, object]],
+) -> tuple[int | None, int | None]:
+    """Return the current cells of the local player and the other player.
+
+    A pick-order swap accepted by LCU exchanges the two players' ``cellId``
+    slots. Tracking the other player by identity (and falling back to the
+    swapped-slot inference when identities are hidden) keeps champion and
+    final-pick-order attribution correct after the exchange.
+    """
+    local_cell = _integer(session.get("localPlayerCellId"))
+    if local_cell is None:
+        local_cell = _cell_for_player_key(team, observed.local_player_key)
+    if local_cell is None:
+        local_cell = observed.local_cell_id
+    other_cell = _cell_for_player_key(team, observed.other_player_key)
+    if other_cell is None:
+        other_cell = (
+            observed.local_cell_id
+            if local_cell == observed.other_cell_id
+            else observed.other_cell_id
+        )
+    return local_cell, other_cell
+
+
+def _refresh_swap_champions(
+    observed: _ObservedSwap,
+    session: dict[str, object],
+    team: list[dict[str, object]],
+) -> None:
+    user_cell, counterpart_cell = _current_swap_cells(observed, session, team)
+    _refresh_observed_champions(
+        observed,
+        user_champion_id=_champion_id_for_cell(session, team, user_cell),
+        counterpart_champion_id=_champion_id_for_cell(session, team, counterpart_cell),
+    )
+
+
 def _position(player: dict[str, object] | None) -> str | None:
     if player is None:
         return None
-    return _string(player.get("assignedPosition")) or _string(player.get("selectedPosition"))
+    raw = _string(player.get("assignedPosition")) or _string(player.get("selectedPosition"))
+    return _normalize_position(raw)
 
 
 def _pick_orders_by_cell(session: dict[str, object]) -> dict[int, tuple[int, ...]]:
-    result: dict[int, list[int]] = {}
+    """Map each player's cell to their 1-based pick order.
+
+    Current LCU builds send ``pickTurn = 0`` on every action, so the reliable
+    order is the position of the cell's pick action in the chronological
+    ``actions`` list. Positive unique ``pickTurn`` values are honoured when a
+    client does populate them.
+    """
     actions = session.get("actions")
     if not isinstance(actions, list):
         return {}
+    picks: list[tuple[int, int | None]] = []
     for group in actions:
         if not isinstance(group, list):
             continue
@@ -577,10 +802,75 @@ def _pick_orders_by_cell(session: dict[str, object]) -> dict[int, tuple[int, ...
             if not isinstance(action, dict) or action.get("type") != "pick":
                 continue
             cell_id = _integer(action.get("actorCellId"))
-            turn = _integer(action.get("pickTurn"))
-            if cell_id is not None and turn is not None:
-                result.setdefault(cell_id, []).append(turn)
-    return {cell: tuple(sorted(turns)) for cell, turns in result.items()}
+            if cell_id is None:
+                continue
+            picks.append((cell_id, _positive_integer(action.get("pickTurn"))))
+    if not picks:
+        return {}
+    turns = [turn for _, turn in picks]
+    has_turns = all(turn is not None for turn in turns) and len(set(turns)) == len(turns)
+    result: dict[int, list[int]] = {}
+    for position, (cell_id, turn) in enumerate(picks, start=1):
+        order = turn if has_turns and turn is not None else position
+        result.setdefault(cell_id, []).append(order)
+    return {cell: tuple(sorted(orders)) for cell, orders in result.items()}
+
+
+def _champion_id_for_cell(
+    session: dict[str, object],
+    team: list[dict[str, object]],
+    cell_id: int | None,
+) -> int | None:
+    """Resolve a player's champion from the pick action or pick intent.
+
+    ``myTeam[].championId`` stays 0 until lock-in in current clients, while
+    the pick action already carries the hovered champion (and pick intent is
+    exposed earlier). Zero/negative ids mean "unknown", never a real champion.
+    """
+    if cell_id is None:
+        return None
+    completed: list[int] = []
+    hovered: list[int] = []
+    actions = session.get("actions")
+    if isinstance(actions, list):
+        for group in actions:
+            if not isinstance(group, list):
+                continue
+            for action in group:
+                if not isinstance(action, dict) or action.get("type") != "pick":
+                    continue
+                if _integer(action.get("actorCellId")) != cell_id:
+                    continue
+                champion_id = _positive_integer(action.get("championId"))
+                if champion_id is None:
+                    continue
+                if action.get("completed") is True:
+                    completed.append(champion_id)
+                else:
+                    hovered.append(champion_id)
+    if completed:
+        return completed[-1]
+    if hovered:
+        return hovered[-1]
+    player = _player_for_cell(team, cell_id)
+    if player is not None:
+        for key in ("championId", "championPickIntent"):
+            champion_id = _positive_integer(player.get(key))
+            if champion_id is not None:
+                return champion_id
+    return None
+
+
+def _refresh_observed_champions(
+    observed: _ObservedSwap,
+    *,
+    user_champion_id: int | None,
+    counterpart_champion_id: int | None,
+) -> None:
+    if user_champion_id is not None:
+        observed.user_champion_id = user_champion_id
+    if counterpart_champion_id is not None:
+        observed.counterpart_champion_id = counterpart_champion_id
 
 
 def _first_order(orders: dict[int, tuple[int, ...]], cell_id: int | None) -> int | None:
@@ -624,26 +914,102 @@ def _parse_win(value: object) -> bool | None:
     return None
 
 
-def _normalize_position(value: object) -> str | None:
-    """Map every LCU position spelling onto the app's vocabulary."""
+def _flag_is_true(value: object) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value == 1
+    if isinstance(value, str):
+        return value.strip().lower() in {"true", "1", "yes"}
+    return False
+
+
+_EARLY_SURRENDER_KEYS = (
+    "gameEndedInEarlySurrender",
+    "GAME_ENDED_IN_EARLY_SURRENDER",
+    "teamEarlySurrendered",
+    "TEAM_EARLY_SURRENDERED",
+    "earlySurrender",
+    "earlySurrendered",
+)
+
+
+def _has_early_surrender(mapping: object) -> bool:
+    return isinstance(mapping, dict) and any(
+        _flag_is_true(mapping.get(key)) for key in _EARLY_SURRENDER_KEYS
+    )
+
+
+def _result_marks_remake(value: object) -> bool:
     raw = _string(value)
     if raw is None:
+        return False
+    normalized = raw.upper().replace("-", "_").replace(" ", "_")
+    return any(
+        token in normalized
+        for token in ("REMAKE", "EARLY_SURRENDER", "EARLYSURRENDER", "ABORT", "CANCEL")
+    )
+
+
+def _game_end_result_marks_remake(payload: dict[str, object]) -> bool:
+    return any(
+        _result_marks_remake(payload.get(key))
+        for key in ("endOfGameResult", "gameEndOfGameResult", "gameResult")
+    )
+
+
+def _duration_seconds(value: object) -> int | None:
+    duration = _integer(value)
+    if duration is None:
         return None
-    return {
-        "TOP": "TOP",
-        "JG": "JUNGLE",
-        "JUG": "JUNGLE",
-        "JUGGLE": "JUNGLE",
-        "JUNGLE": "JUNGLE",
-        "MID": "MID",
-        "MIDDLE": "MID",
-        "BOT": "BOTTOM",
-        "BOTTOM": "BOTTOM",
-        "ADC": "BOTTOM",
-        "SUP": "SUPPORT",
-        "SUPPORT": "SUPPORT",
-        "UTILITY": "SUPPORT",
-    }.get(raw.upper(), raw.upper())
+    if duration > 100_000:  # some payloads use milliseconds
+        duration //= 1000
+    return duration
+
+
+def _history_is_remake(game: dict[str, object]) -> bool:
+    """Remakes/aborted starts are not relevant research data."""
+    if _game_end_result_marks_remake(game) or _has_early_surrender(game):
+        return True
+    participants = game.get("participants")
+    if isinstance(participants, list):
+        for row in participants:
+            if not isinstance(row, dict):
+                continue
+            if _has_early_surrender(row) or _has_early_surrender(row.get("stats")):
+                return True
+    duration = _duration_seconds(game.get("gameDuration"))
+    if duration is None:
+        duration = _duration_seconds(game.get("gameLength"))
+    return is_remake_duration(duration)
+
+
+def _eog_is_remake(payload: dict[str, object]) -> bool:
+    """Remakes/aborted starts as reported by the end-of-game stats block."""
+    if _game_end_result_marks_remake(payload) or _has_early_surrender(payload):
+        return True
+    if is_remake_duration(_duration_seconds(payload.get("gameLength"))):
+        return True
+    teams = payload.get("teams")
+    if isinstance(teams, list):
+        for team in teams:
+            if not isinstance(team, dict):
+                continue
+            if _has_early_surrender(team):
+                return True
+            players = team.get("players")
+            if not isinstance(players, list):
+                continue
+            for player in players:
+                if not isinstance(player, dict):
+                    continue
+                if _has_early_surrender(player) or _has_early_surrender(player.get("stats")):
+                    return True
+    return False
+
+
+def _normalize_position(value: object) -> str | None:
+    return normalize_position(value)
 
 
 def _is_local_player(player: dict[str, object], identity: _PlayerIdentity) -> bool:
@@ -845,9 +1211,9 @@ def _build_review_from_history(
         for team_id, members in members_by_team.items()
     ]
 
-    duration = _integer(game.get("gameDuration")) or _integer(game.get("gameLength"))
-    if duration is not None and duration > 100_000:  # some payloads use ms
-        duration //= 1000
+    duration = _duration_seconds(game.get("gameDuration"))
+    if duration is None:
+        duration = _duration_seconds(game.get("gameLength"))
     started_at = _epoch_to_datetime(game.get("gameCreation"))
     ended_at = (
         started_at + timedelta(seconds=duration)
@@ -883,14 +1249,47 @@ def _epoch_to_datetime(value: object) -> datetime | None:
         return None
 
 
+def _is_eog_local_player(
+    player: dict[str, object], *, identity: _PlayerIdentity, root_summoner_id: int | None
+) -> bool:
+    """Identify the local player in an end-of-game stats row.
+
+    ``summonerId`` is unreliable on migrated accounts (0/placeholder), so the
+    payload's ``isLocalPlayer`` flag, PUUID and names take precedence.
+    """
+    if player.get("isLocalPlayer") is True:
+        return True
+    if identity.puuid and _string(player.get("puuid")) == identity.puuid:
+        return True
+    summoner_id = _integer(player.get("summonerId")) or None
+    if summoner_id is not None and summoner_id in {identity.summoner_id, root_summoner_id}:
+        return True
+    if identity.name:
+        names = (
+            _string(player.get("summonerName")),
+            _string(player.get("gameName")),
+            _string(player.get("displayName")),
+            _string(player.get("riotIdGameName")),
+        )
+        if identity.name in names:
+            return True
+    return False
+
+
 def _build_match_review(
-    payload: dict[str, object], *, riot_match_id: str, queue_id: int | None, game_mode: str | None
+    payload: dict[str, object],
+    *,
+    riot_match_id: str,
+    queue_id: int | None,
+    game_mode: str | None,
+    identity: _PlayerIdentity | None = None,
 ) -> MatchReviewRecorded | None:
     raw_teams = payload.get("teams")
     if not isinstance(raw_teams, list) or not raw_teams:
         return None
 
-    summoner_id = _integer(payload.get("summonerId"))
+    identity = identity or _PlayerIdentity()
+    root_summoner_id = _integer(payload.get("summonerId")) or None
     root_champion = _integer(payload.get("championId"))
     teams: list[ReviewTeam] = []
     participants: list[ReviewParticipant] = []
@@ -902,26 +1301,20 @@ def _build_match_review(
         team_id = _integer(team_data.get("teamId"))
         players = team_data.get("players")
         players = [p for p in players if isinstance(p, dict)] if isinstance(players, list) else []
-        is_user_team = bool(team_data.get("isPlayerTeam"))
-        if summoner_id is not None:
-            is_user_team = is_user_team or any(
-                _integer(p.get("summonerId")) == summoner_id for p in players
-            )
-        if not is_user_team and root_champion is not None:
-            is_user_team = bool(team_data.get("isPlayerTeam"))
+        local_flags = [
+            _is_eog_local_player(player, identity=identity, root_summoner_id=root_summoner_id)
+            for player in players
+        ]
+        is_user_team = bool(team_data.get("isPlayerTeam")) or any(local_flags)
         won = team_data.get("isWinningTeam")
         win = won if isinstance(won, bool) else None
         if is_user_team:
             user_win = win
 
         team_kills = team_towers = team_inhibitors = team_dragons = team_barons = team_heralds = 0
-        for player in players:
+        for player, is_local in zip(players, local_flags, strict=True):
             stats = player.get("stats")
             champion_id = _integer(player.get("championId"))
-            player_id = _integer(player.get("summonerId"))
-            is_user = (summoner_id is not None and player_id == summoner_id) or (
-                summoner_id is None and is_user_team and champion_id == root_champion
-            )
             kills = _stat_int(stats, "CHAMPIONS_KILLED", "kills")
             deaths = _stat_int(stats, "NUM_DEATHS", "deaths")
             assists = _stat_int(stats, "ASSISTS", "assists")
@@ -936,7 +1329,7 @@ def _build_match_review(
                     team_position=_normalize_position(player.get("detectedTeamPosition"))
                     or _normalize_position(player.get("selectedPosition")),
                     champion_id=champion_id,
-                    is_user=is_user,
+                    is_user=is_local,
                     kills=kills,
                     deaths=deaths,
                     assists=assists,
@@ -975,10 +1368,23 @@ def _build_match_review(
             )
         )
 
+    if not any(participant.is_user for participant in participants):
+        # Last resort for payloads without identity data: the root champion id
+        # on the team flagged as the player's team.
+        user_team_ids = {team.team_id for team in teams if team.is_user_team}
+        if root_champion is not None:
+            for index, participant in enumerate(participants):
+                if (
+                    participant.team_id in user_team_ids
+                    and participant.champion_id == root_champion
+                ):
+                    participants[index] = participant.model_copy(update={"is_user": True})
+                    break
+
     if not participants:
         return None
     ended_at = datetime.now(UTC)
-    duration = _integer(payload.get("gameLength"))
+    duration = _duration_seconds(payload.get("gameLength"))
     return MatchReviewRecorded(
         type="match.reviewed",
         riot_match_id=riot_match_id,
@@ -993,47 +1399,34 @@ def _build_match_review(
     )
 
 
-def _pick_turns_by_cell(session: dict[str, object]) -> dict[int, tuple[int, ...]]:
-    result: dict[int, list[int]] = {}
-    actions = session.get("actions")
-    if not isinstance(actions, list):
-        return result
-    for group in actions:
-        if not isinstance(group, list):
-            continue
-        for action in group:
-            if not isinstance(action, dict) or action.get("type") not in {"pick", "ban"}:
-                continue
-            cell_id = _integer(action.get("actorCellId"))
-            pick_turn = _integer(action.get("pickTurn"))
-            if cell_id is not None and pick_turn is not None:
-                result.setdefault(cell_id, []).append(pick_turn)
-    return {cell_id: tuple(sorted(turns)) for cell_id, turns in result.items()}
-
-
-def _pick_turn_pair(
+def _pick_order_pair(
     local_cell_id: int | None,
     other_cell_id: int | None,
-    pick_turns: dict[int, tuple[int, ...]],
+    pick_orders: dict[int, tuple[int, ...]],
 ) -> tuple[tuple[int, ...] | None, tuple[int, ...] | None]:
     return (
-        pick_turns.get(local_cell_id) if local_cell_id is not None else None,
-        pick_turns.get(other_cell_id) if other_cell_id is not None else None,
+        pick_orders.get(local_cell_id) if local_cell_id is not None else None,
+        pick_orders.get(other_cell_id) if other_cell_id is not None else None,
     )
 
 
 def _pick_order_changed(
     observed: _ObservedSwap,
-    pick_turns: dict[int, tuple[int, ...]],
+    session: dict[str, object],
+    pick_orders: dict[int, tuple[int, ...]],
+    team: list[dict[str, object]],
 ) -> bool:
     if observed.local_cell_id is None or observed.other_cell_id is None:
         return False
-    before_local, before_other = observed.initial_pick_turns
-    after_local = pick_turns.get(observed.local_cell_id)
-    after_other = pick_turns.get(observed.other_cell_id)
+    before_local, before_other = observed.initial_pick_orders
+    if before_local is None or before_other is None:
+        return False
+    user_cell, counterpart_cell = _current_swap_cells(observed, session, team)
+    after_local = pick_orders.get(user_cell) if user_cell is not None else None
+    after_other = pick_orders.get(counterpart_cell) if counterpart_cell is not None else None
     return (
-        before_local is not None
-        and before_other is not None
+        after_local is not None
+        and after_other is not None
         and after_local == before_other
         and after_other == before_local
     )

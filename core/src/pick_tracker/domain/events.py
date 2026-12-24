@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 __all__ = [
     "CoreEvent",
     "MatchCompleted",
+    "MatchDiscarded",
     "MatchDiscovered",
     "MatchReviewRecorded",
     "ReviewParticipant",
@@ -57,6 +58,13 @@ class MatchCompleted(_Event):
     started_at: datetime | None = None
     ended_at: datetime | None = None
     duration_seconds: int | None = None
+
+
+class MatchDiscarded(_Event):
+    """A tracked match must be removed (remakes and aborted starts)."""
+
+    type: Literal["match.discarded"]
+    riot_match_id: str
 
 
 class ReviewParticipant(BaseModel):
@@ -133,11 +141,14 @@ class SwapRequestResolved(_Event):
     accepted: bool
     user_final_pick_order: int | None = None
     requester_final_pick_order: int | None = None
+    user_champion_id: int | None = None
+    counterpart_champion_id: int | None = None
 
 
 CoreEvent = Annotated[
     MatchDiscovered
     | MatchCompleted
+    | MatchDiscarded
     | MatchReviewRecorded
     | SwapRequestDetected
     | SwapRequestResolved,

@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from pick_tracker.database.models import LanePerformance
+from pick_tracker.database.models import (
+    LanePerformance,
+    MatchReviewSnapshot,
+    SwapRequestReview,
+)
 from pick_tracker.ipc.payloads import MatchesListPayload
 from pick_tracker.services.matches import MatchService
 from tests.conftest import add_player, add_swap, make_match
@@ -25,6 +29,32 @@ def _seed(session):
 
 def _service(session, user_puuid: str | None = None) -> MatchService:
     return MatchService(session, user_puuid=user_puuid)
+
+
+def _review_participant(
+    team_id: int,
+    position: str,
+    champion_id: int,
+    *,
+    is_user: bool = False,
+    win: bool = True,
+) -> dict[str, object]:
+    return {
+        "team_id": team_id,
+        "team_position": position,
+        "champion_id": champion_id,
+        "is_user": is_user,
+        "kills": 0,
+        "deaths": 0,
+        "assists": 0,
+        "cs": 0,
+        "gold_earned": 0,
+        "damage_to_champions": 0,
+        "vision_score": 0,
+        "wards_placed": 0,
+        "items": [],
+        "win": win,
+    }
 
 
 class TestEmptyState:
@@ -118,10 +148,112 @@ class TestSummaryMapping:
         assert by_id["EUW1-2"].user_position is None
 
     def test_pending_status_for_unknown_outcome(self, session):
-        m1 = make_match(session, "EUW1-pending", player_win=None)
+        m1 = make_match(session, "EUW1-pending", player_win=None, duration_seconds=1500)
         add_swap(session, m1, accepted=None, requester_position="TOP")
         page = _service(session).list_matches(MatchesListPayload())
         assert page.items[0].swap_status == "pending"
+
+
+class TestInProgressMatches:
+    def test_match_without_result_evidence_is_hidden(self, session):
+        in_progress = make_match(session, "LCU-live", player_win=None)
+        add_swap(session, in_progress, accepted=None, requester_position="TOP")
+        make_match(session, "LCU-done", player_win=True)
+
+        service = _service(session)
+        page = service.list_matches(MatchesListPayload())
+        assert [m.riot_match_id for m in page.items] == ["LCU-done"]
+        assert page.total == 1
+        recent = service.recent_matches()
+        assert [m.riot_match_id for m in recent] == ["LCU-done"]
+
+    def test_match_appears_once_result_is_recorded(self, session):
+        match = make_match(session, "LCU-live", player_win=None)
+        service = _service(session)
+        assert service.list_matches(MatchesListPayload()).total == 0
+        match.player_win = False
+        session.flush()
+        page = service.list_matches(MatchesListPayload())
+        assert [m.riot_match_id for m in page.items] == ["LCU-live"]
+
+
+class TestReview:
+    def test_legacy_swap_placeholders_are_sanitized_and_backfilled(self, session):
+        match = make_match(session, "EUW1-old", player_win=True)
+        swap = add_swap(
+            session,
+            match,
+            accepted=True,
+            requester_position="middle",
+            user_original_pick_order=0,
+            requester_original_pick_order=0,
+            user_final_pick_order=0,
+            requester_final_pick_order=0,
+            champion_id=0,
+            opponent_champion_id=0,
+        )
+        swap.review = SwapRequestReview(request_direction="incoming", user_position="utility")
+        session.add(
+            MatchReviewSnapshot(
+                match_id=match.id,
+                user_champion_id=43,
+                user_position="SUPPORT",
+                user_team_id=200,
+                participants=[
+                    _review_participant(200, "SUPPORT", 43, is_user=True, win=True),
+                    _review_participant(200, "MID", 131, win=True),
+                    _review_participant(100, "MID", 103, win=False),
+                ],
+            )
+        )
+        session.flush()
+
+        review = _service(session).review(match.id)
+        swap_view = review.swap_requests[0]
+        assert swap_view.user_position == "SUPPORT"
+        assert swap_view.requester_position == "MID"
+        assert swap_view.user_original_pick_order is None
+        assert swap_view.requester_original_pick_order is None
+        assert swap_view.user_final_pick_order is None
+        assert swap_view.requester_final_pick_order is None
+        assert swap_view.user_champion_id == 43
+        assert swap_view.counterpart_champion_id == 131
+
+    def test_review_uses_final_participants_over_stale_positive_swap_champion(self, session):
+        match = make_match(session, "LCU-22", player_win=False)
+        swap = add_swap(
+            session,
+            match,
+            accepted=True,
+            requester_position="TOP",
+            user_original_pick_order=9,
+            requester_original_pick_order=1,
+            user_final_pick_order=1,
+            requester_final_pick_order=9,
+            champion_id=43,
+            opponent_champion_id=43,
+        )
+        swap.review = SwapRequestReview(request_direction="incoming", user_position="SUPPORT")
+        session.add(
+            MatchReviewSnapshot(
+                match_id=match.id,
+                user_champion_id=43,
+                user_position="SUPPORT",
+                user_team_id=200,
+                participants=[
+                    _review_participant(200, "SUPPORT", 43, is_user=True, win=False),
+                    _review_participant(200, "TOP", 10, win=False),
+                    _review_participant(100, "TOP", 103, win=True),
+                ],
+                teams=[],
+            )
+        )
+        session.flush()
+
+        review = _service(session).review(match.id)
+
+        assert review.swap_requests[0].user_champion_id == 43
+        assert review.swap_requests[0].counterpart_champion_id == 10
 
 
 class TestPositionFilter:

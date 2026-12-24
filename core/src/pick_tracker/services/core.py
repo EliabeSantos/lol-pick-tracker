@@ -10,7 +10,11 @@ from pick_tracker.collectors import Collector, CollectorStatus, create_collector
 from pick_tracker.config import CoreConfig
 from pick_tracker.database import build_engine, init_database, session_scope
 from pick_tracker.domain.events import CoreEvent
-from pick_tracker.integrations.lcu import LcuConnectionProbe, probe_lockfile
+from pick_tracker.integrations.lcu import (
+    LcuConnectionProbe,
+    current_active_game_id,
+    probe_lockfile,
+)
 from pick_tracker.ipc.payloads import MatchesListPayload, SettingsUpdatePayload
 from pick_tracker.services.dto import (
     AppSettings,
@@ -22,7 +26,12 @@ from pick_tracker.services.dto import (
     PositionStats,
     SwapStats,
 )
-from pick_tracker.services.ingestion import EventIngestor
+from pick_tracker.services.ingestion import (
+    EventIngestor,
+    purge_abandoned_lcu_matches,
+    purge_remake_matches,
+    sanitize_legacy_swaps,
+)
 from pick_tracker.services.matches import MatchService
 from pick_tracker.services.settings_store import SettingsStore
 from pick_tracker.services.stats import StatsService
@@ -45,6 +54,22 @@ class Core:
         self.config.data_dir.mkdir(parents=True, exist_ok=True)
         self.engine = engine or build_engine(self.config.resolved_db_url)
         init_database(self.engine)
+        active_game_id = current_active_game_id()
+        preserve_riot_match_id = f"LCU-{active_game_id}" if active_game_id else None
+        with session_scope(self.engine) as session:
+            purged_remakes = purge_remake_matches(session)
+            purged_abandoned = purge_abandoned_lcu_matches(
+                session, preserve_riot_match_id=preserve_riot_match_id
+            )
+            sanitized_swaps = sanitize_legacy_swaps(session)
+        if purged_remakes:
+            logger.info("removed legacy remake matches", extra={"count": purged_remakes})
+        if purged_abandoned:
+            logger.info(
+                "removed abandoned champion-select matches", extra={"count": purged_abandoned}
+            )
+        if sanitized_swaps:
+            logger.info("sanitized legacy swap records", extra={"count": sanitized_swaps})
 
         self._settings_store = SettingsStore(self.config.settings_path)
         self._settings = self._settings_store.load()

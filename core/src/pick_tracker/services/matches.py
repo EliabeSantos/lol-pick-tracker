@@ -9,6 +9,7 @@ from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from pick_tracker.database.models import Match, Player, SwapRequest
+from pick_tracker.domain.positions import normalize_position
 from pick_tracker.ipc.payloads import MatchesListPayload
 from pick_tracker.services.dto import (
     MatchPage,
@@ -46,6 +47,29 @@ def _swap_status_expression() -> Any:
     )
 
 
+def _finished_match_condition() -> Any:
+    """Only finished matches belong in history.
+
+    A row may exist before the game ends (champion-select swap requests), and
+    older builds created one as soon as the game started. Until there is any
+    evidence of completion (review, result, end time or duration) the match
+    must stay out of the history and recent-matches feeds.
+    """
+    from sqlalchemy import or_
+
+    return or_(
+        Match.ended_at.is_not(None),
+        Match.player_win.is_not(None),
+        Match.duration_seconds.is_not(None),
+        Match.review.has(),
+    )
+
+
+def _positive_or_none(value: int | None) -> int | None:
+    """Placeholder zeros from older builds mean "unknown", not a real id."""
+    return value if value is not None and value > 0 else None
+
+
 def _derive_swap_status(
     row_has_accepted: bool, row_has_rejected: bool, row_has_any: bool
 ) -> SwapStatus:
@@ -67,7 +91,7 @@ class MatchService:
 
     def list_matches(self, params: MatchesListPayload) -> MatchPage:
         session = self._session
-        stmt = select(Match)
+        stmt = select(Match).where(_finished_match_condition())
 
         # -- swap status filter -------------------------------------------
         status_expr = _swap_status_expression()
@@ -122,24 +146,68 @@ class MatchService:
             raise ValueError("Match not found")
 
         snapshot = match.review
-        swaps = [
-            MatchReviewSwap(
-                request_direction=request.review.request_direction
-                if request.review is not None
-                else None,
-                user_position=request.review.user_position if request.review is not None else None,
-                requester_position=request.requester_position,
-                user_original_pick_order=request.user_original_pick_order,
-                requester_original_pick_order=request.requester_original_pick_order,
-                user_final_pick_order=request.user_final_pick_order,
-                requester_final_pick_order=request.requester_final_pick_order,
-                user_champion_id=request.champion_id,
-                counterpart_champion_id=request.opponent_champion_id,
-                accepted=request.accepted,
-                created_at=request.created_at,
+        participants = snapshot.participants if snapshot is not None else []
+        user_participant = next(
+            (row for row in participants if isinstance(row, dict) and row.get("is_user")),
+            None,
+        )
+        user_champion = _positive_or_none(
+            user_participant.get("champion_id") if user_participant is not None else None
+        ) or _positive_or_none(snapshot.user_champion_id if snapshot is not None else None)
+        user_team = (
+            snapshot.user_team_id
+            if snapshot is not None and snapshot.user_team_id is not None
+            else user_participant.get("team_id")
+            if user_participant is not None
+            else None
+        )
+        swaps: list[MatchReviewSwap] = []
+        for request in match.swap_requests:
+            direction = request.review.request_direction if request.review is not None else None
+            user_position = normalize_position(
+                request.review.user_position if request.review is not None else None
             )
-            for request in match.swap_requests
-        ]
+            requester_position = normalize_position(request.requester_position)
+            champion_id = _positive_or_none(request.champion_id) or user_champion
+            counterpart_champion_id = _positive_or_none(request.opponent_champion_id)
+            if direction == "incoming":
+                counterpart = next(
+                    (
+                        row
+                        for row in participants
+                        if isinstance(row, dict)
+                        and not row.get("is_user")
+                        and row.get("team_id") == user_team
+                        and normalize_position(row.get("team_position")) == requester_position
+                    ),
+                    None,
+                )
+                if counterpart is not None:
+                    # The final participant snapshot is authoritative. Older
+                    # collector versions could save the user's champion here
+                    # after the LCU exchanged cell IDs on an accepted swap.
+                    counterpart_champion_id = _positive_or_none(counterpart.get("champion_id")) or (
+                        counterpart_champion_id
+                    )
+            swaps.append(
+                MatchReviewSwap(
+                    request_direction=direction,
+                    user_position=user_position,
+                    requester_position=requester_position,
+                    user_original_pick_order=_positive_or_none(request.user_original_pick_order),
+                    requester_original_pick_order=_positive_or_none(
+                        request.requester_original_pick_order
+                    ),
+                    user_final_pick_order=_positive_or_none(request.user_final_pick_order),
+                    requester_final_pick_order=_positive_or_none(
+                        request.requester_final_pick_order
+                    ),
+                    user_champion_id=champion_id,
+                    counterpart_champion_id=counterpart_champion_id,
+                    accepted=request.accepted,
+                    created_at=request.created_at,
+                )
+            )
         return MatchReview(
             match_id=match.id,
             riot_match_id=match.riot_match_id,
@@ -165,6 +233,7 @@ class MatchService:
     def recent_matches(self, limit: int = 5) -> list[RecentMatch]:
         rows = self._session.execute(
             select(Match)
+            .where(_finished_match_condition())
             .order_by(Match.started_at.desc().nullslast(), Match.id.desc())
             .limit(limit)
         ).scalars()

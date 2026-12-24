@@ -28,15 +28,151 @@ from pick_tracker.database.models import (
 from pick_tracker.domain.events import (
     CoreEvent,
     MatchCompleted,
+    MatchDiscarded,
     MatchDiscovered,
     MatchReviewRecorded,
+    ReviewParticipant,
     SwapRequestDetected,
     SwapRequestResolved,
 )
+from pick_tracker.domain.positions import normalize_position
+from pick_tracker.domain.rules import REMAKE_MAX_DURATION_SECONDS
 
-__all__ = ["EventIngestor"]
+__all__ = [
+    "EventIngestor",
+    "purge_abandoned_lcu_matches",
+    "purge_remake_matches",
+    "sanitize_legacy_swaps",
+]
 
 logger = logging.getLogger(__name__)
+
+
+def purge_remake_matches(session: Session) -> int:
+    """Delete legacy remake rows (very short games) and their child records."""
+    matches = session.scalars(
+        select(Match).where(
+            Match.duration_seconds.is_not(None),
+            Match.duration_seconds < REMAKE_MAX_DURATION_SECONDS,
+        )
+    ).all()
+    for match in matches:
+        session.delete(match)
+    if matches:
+        session.flush()
+    return len(matches)
+
+
+def purge_abandoned_lcu_matches(
+    session: Session, *, preserve_riot_match_id: str | None = None
+) -> int:
+    """Delete provisional LCU rows left behind by unconsummated drafts.
+
+    Older builds persisted swap requests as soon as champion select started,
+    so dodges, cancels and closed clients left hidden ``LCU-*`` rows and their
+    swap children in the database. Finished matches always carry a result,
+    duration, end time or review and are never touched. The game currently
+    open in the client (if any) is preserved so restarting the app mid-game
+    keeps the swaps already collected for it.
+    """
+    conditions = [
+        Match.riot_match_id.like("LCU-%"),
+        Match.ended_at.is_(None),
+        Match.player_win.is_(None),
+        Match.duration_seconds.is_(None),
+        ~Match.review.has(),
+    ]
+    if preserve_riot_match_id:
+        conditions.append(Match.riot_match_id != preserve_riot_match_id)
+    matches = session.scalars(select(Match).where(*conditions)).all()
+    for match in matches:
+        session.delete(match)
+    if matches:
+        session.flush()
+    return len(matches)
+
+
+def _positive_champion(value: object) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        return None
+    return value
+
+
+def _counterpart_champion_from_snapshot(swap: SwapRequest) -> int | None:
+    """Authoritative teammate champion for an incoming request, if reviewed."""
+    match = swap.match
+    snapshot = match.review if match is not None else None
+    review = swap.review
+    if (
+        snapshot is None
+        or review is None
+        or review.request_direction != "incoming"
+        or swap.requester_position is None
+    ):
+        return None
+    requester_position = normalize_position(swap.requester_position)
+    user_team_id = snapshot.user_team_id
+    for row in snapshot.participants or []:
+        if not isinstance(row, dict) or row.get("is_user"):
+            continue
+        if user_team_id is not None and row.get("team_id") != user_team_id:
+            continue
+        if normalize_position(row.get("team_position")) != requester_position:
+            continue
+        return _positive_champion(row.get("champion_id"))
+    return None
+
+
+def sanitize_legacy_swaps(session: Session) -> int:
+    """Replace placeholder zeros and raw LCU spellings from older builds.
+
+    Also repairs stale swap champions from already stored post-game review
+    snapshots (older collectors could attribute the requester champion to the
+    local player's cell after LCU exchanged cell IDs on an accepted swap).
+    """
+    changed = 0
+    swap_fields = (
+        "user_original_pick_order",
+        "requester_original_pick_order",
+        "user_final_pick_order",
+        "requester_final_pick_order",
+        "champion_id",
+        "opponent_champion_id",
+    )
+    for swap in session.scalars(select(SwapRequest)).all():
+        for field in swap_fields:
+            value = getattr(swap, field)
+            if value is not None and value <= 0:
+                setattr(swap, field, None)
+                changed += 1
+        if swap.requester_position is not None:
+            normalized = normalize_position(swap.requester_position)
+            if normalized != swap.requester_position:
+                swap.requester_position = normalized
+                changed += 1
+        snapshot = swap.match.review if swap.match is not None else None
+        user_champion_id = _positive_champion(
+            snapshot.user_champion_id if snapshot is not None else None
+        )
+        if user_champion_id is not None and swap.champion_id != user_champion_id:
+            swap.champion_id = user_champion_id
+            changed += 1
+        counterpart_champion_id = _counterpart_champion_from_snapshot(swap)
+        if (
+            counterpart_champion_id is not None
+            and swap.opponent_champion_id != counterpart_champion_id
+        ):
+            swap.opponent_champion_id = counterpart_champion_id
+            changed += 1
+    for review in session.scalars(select(SwapRequestReview)).all():
+        if review.user_position is not None:
+            normalized = normalize_position(review.user_position)
+            if normalized != review.user_position:
+                review.user_position = normalized
+                changed += 1
+    if changed:
+        session.flush()
+    return changed
 
 
 class EventIngestor:
@@ -56,6 +192,8 @@ class EventIngestor:
                 self._match_discovered(event)
             case MatchCompleted():
                 self._match_completed(event)
+            case MatchDiscarded():
+                self._match_discarded(event)
             case MatchReviewRecorded():
                 self._match_reviewed(event)
             case SwapRequestDetected():
@@ -105,6 +243,20 @@ class EventIngestor:
         if match.created_at is None:  # pragma: no cover - default always fills it
             match.created_at = utc_now()
 
+    def _match_discarded(self, event: MatchDiscarded) -> None:
+        """Remove a match entirely (remake/abort): history, swaps and stats."""
+        match = self._session.scalar(
+            select(Match).where(Match.riot_match_id == event.riot_match_id)
+        )
+        if match is not None:
+            self._session.delete(match)
+            self._session.flush()
+            logger.info("discarded match", extra={"riot_match_id": event.riot_match_id})
+        else:
+            logger.debug(
+                "discarded event for untracked match", extra={"riot_match_id": event.riot_match_id}
+            )
+
     def _match_reviewed(self, event: MatchReviewRecorded) -> None:
         match = self._get_or_create_match(event.riot_match_id)
         if event.queue_id is not None:
@@ -141,6 +293,7 @@ class EventIngestor:
         snapshot.user_team_id = user.team_id if user is not None else None
         snapshot.participants = [row.model_dump(mode="json") for row in event.participants]
         snapshot.teams = [row.model_dump(mode="json") for row in event.teams]
+        self._backfill_swap_champions(match, event.participants, snapshot.user_champion_id)
 
         for participant in event.participants:
             existing = next(
@@ -164,6 +317,44 @@ class EventIngestor:
                 )
             else:
                 existing.win = participant.win
+
+    def _backfill_swap_champions(
+        self,
+        match: Match,
+        participants: list[ReviewParticipant],
+        user_champion_id: int | None,
+    ) -> None:
+        """Sync swap champions with the authoritative post-game participants.
+
+        The review snapshot wins over values captured during champion select:
+        older collectors could store the requester champion from the wrong
+        cell after LCU exchanged cell IDs on an accepted pick-order swap.
+        """
+        if not match.swap_requests:
+            return
+        user = next((row for row in participants if row.is_user), None)
+        for request in match.swap_requests:
+            if user_champion_id and user_champion_id > 0:
+                request.champion_id = user_champion_id
+            if (
+                user is not None
+                and request.review is not None
+                and request.review.request_direction == "incoming"
+                and request.requester_position is not None
+            ):
+                requester_position = normalize_position(request.requester_position)
+                counterpart = next(
+                    (
+                        row
+                        for row in participants
+                        if not row.is_user
+                        and row.team_id == user.team_id
+                        and normalize_position(row.team_position) == requester_position
+                    ),
+                    None,
+                )
+                if counterpart is not None and counterpart.champion_id > 0:
+                    request.opponent_champion_id = counterpart.champion_id
 
     def _swap_detected(self, event: SwapRequestDetected) -> None:
         match = self._get_or_create_match(event.riot_match_id)
@@ -198,3 +389,7 @@ class EventIngestor:
             pending.user_final_pick_order = event.user_final_pick_order
         if event.requester_final_pick_order is not None:
             pending.requester_final_pick_order = event.requester_final_pick_order
+        if event.user_champion_id is not None:
+            pending.champion_id = event.user_champion_id
+        if event.counterpart_champion_id is not None:
+            pending.opponent_champion_id = event.counterpart_champion_id

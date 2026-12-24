@@ -6,14 +6,22 @@ import pytest
 
 from pick_tracker.collectors import MockCollector, create_collector
 from pick_tracker.database import session_scope
-from pick_tracker.database.models import Match, SwapRequest
+from pick_tracker.database.models import Match, MatchReviewSnapshot, SwapRequest, SwapRequestReview
 from pick_tracker.domain.events import (
     MatchCompleted,
+    MatchDiscarded,
     MatchDiscovered,
+    MatchReviewRecorded,
+    ReviewParticipant,
     SwapRequestDetected,
     SwapRequestResolved,
 )
-from pick_tracker.services.ingestion import EventIngestor
+from pick_tracker.services.ingestion import (
+    EventIngestor,
+    purge_abandoned_lcu_matches,
+    purge_remake_matches,
+    sanitize_legacy_swaps,
+)
 from pick_tracker.services.stats import StatsService
 from tests.conftest import add_swap, make_match
 
@@ -105,6 +113,247 @@ class TestEventIngestor:
         swaps = session.query(SwapRequest).order_by(SwapRequest.id).all()
         assert swaps[0].accepted is None
         assert swaps[1].accepted is True
+
+    def test_match_discarded_removes_match_and_swap_requests(self, session):
+        ingestor = EventIngestor(session)
+        ingestor.handle(
+            SwapRequestDetected(
+                type="swap.requested",
+                riot_match_id="LCU-remake",
+                requester_position="TOP",
+                champion_id=64,
+            )
+        )
+        ingestor.handle(
+            SwapRequestResolved(type="swap.resolved", riot_match_id="LCU-remake", accepted=True)
+        )
+        assert session.query(SwapRequest).count() == 1
+
+        ingestor.handle(MatchDiscarded(type="match.discarded", riot_match_id="LCU-remake"))
+        session.flush()
+
+        assert session.query(Match).count() == 0
+        assert session.query(SwapRequest).count() == 0
+
+    def test_match_discarded_is_a_noop_for_untracked_match(self, session):
+        EventIngestor(session).handle(
+            MatchDiscarded(type="match.discarded", riot_match_id="LCU-never-seen")
+        )
+        session.flush()
+        assert session.query(Match).count() == 0
+
+    def test_swap_resolution_fills_champions_that_were_unknown(self, session):
+        ingestor = EventIngestor(session)
+        ingestor.handle(
+            SwapRequestDetected(
+                type="swap.requested",
+                riot_match_id="EUW1-champs",
+                requester_position="SUPPORT",
+                request_direction="outgoing",
+                user_position="SUPPORT",
+                user_original_pick_order=2,
+            )
+        )
+        ingestor.handle(
+            SwapRequestResolved(
+                type="swap.resolved",
+                riot_match_id="EUW1-champs",
+                accepted=True,
+                user_final_pick_order=3,
+                requester_final_pick_order=3,
+                user_champion_id=43,
+                counterpart_champion_id=131,
+            )
+        )
+        session.flush()
+        swap = session.query(SwapRequest).one()
+        assert swap.champion_id == 43
+        assert swap.opponent_champion_id == 131
+
+    def test_review_backfills_missing_swap_champions(self, session):
+        ingestor = EventIngestor(session)
+        ingestor.handle(
+            SwapRequestDetected(
+                type="swap.requested",
+                riot_match_id="LCU-backfill",
+                requester_position="MID",
+                request_direction="incoming",
+                user_position="SUPPORT",
+            )
+        )
+        ingestor.handle(
+            MatchReviewRecorded(
+                type="match.reviewed",
+                riot_match_id="LCU-backfill",
+                player_win=True,
+                participants=[
+                    ReviewParticipant(
+                        team_id=200, team_position="SUPPORT", champion_id=43, is_user=True, win=True
+                    ),
+                    ReviewParticipant(team_id=200, team_position="MID", champion_id=131, win=True),
+                    ReviewParticipant(team_id=100, team_position="MID", champion_id=103, win=False),
+                ],
+            )
+        )
+        session.flush()
+        swap = session.query(SwapRequest).one()
+        assert swap.champion_id == 43
+        assert swap.opponent_champion_id == 131  # teammate, not the enemy MID
+
+    def test_review_overwrites_stale_incoming_counterpart_champion(self, session):
+        ingestor = EventIngestor(session)
+        ingestor.handle(
+            SwapRequestDetected(
+                type="swap.requested",
+                riot_match_id="LCU-22",
+                requester_position="TOP",
+                request_direction="incoming",
+                user_position="SUPPORT",
+                user_original_pick_order=9,
+                requester_original_pick_order=1,
+                champion_id=43,
+                counterpart_champion_id=43,  # stale: requester cell now held user
+            )
+        )
+        ingestor.handle(
+            MatchReviewRecorded(
+                type="match.reviewed",
+                riot_match_id="LCU-22",
+                player_win=False,
+                participants=[
+                    ReviewParticipant(
+                        team_id=200,
+                        team_position="SUPPORT",
+                        champion_id=43,
+                        is_user=True,
+                        win=False,
+                    ),
+                    ReviewParticipant(team_id=200, team_position="TOP", champion_id=10, win=False),
+                    ReviewParticipant(team_id=100, team_position="TOP", champion_id=103, win=True),
+                ],
+            )
+        )
+        session.flush()
+        swap = session.query(SwapRequest).one()
+        assert swap.champion_id == 43
+        assert swap.opponent_champion_id == 10
+
+    def test_sanitize_repairs_stale_swap_champions_from_review_snapshot(self, session):
+        match = make_match(session, "LCU-22", player_win=False)
+        swap = add_swap(
+            session,
+            match,
+            accepted=True,
+            requester_position="TOP",
+            user_final_pick_order=1,
+            requester_final_pick_order=9,
+            champion_id=43,
+            opponent_champion_id=43,
+        )
+        swap.review = SwapRequestReview(request_direction="incoming", user_position="SUPPORT")
+        session.add(
+            MatchReviewSnapshot(
+                match_id=match.id,
+                user_champion_id=43,
+                user_position="SUPPORT",
+                user_team_id=200,
+                participants=[
+                    {
+                        "team_id": 200,
+                        "team_position": "SUPPORT",
+                        "champion_id": 43,
+                        "is_user": True,
+                    },
+                    {"team_id": 200, "team_position": "TOP", "champion_id": 10, "is_user": False},
+                    {"team_id": 100, "team_position": "TOP", "champion_id": 103, "is_user": False},
+                ],
+                teams=[],
+            )
+        )
+        session.flush()
+
+        changed = sanitize_legacy_swaps(session)
+        session.flush()
+
+        assert changed == 1
+        assert swap.champion_id == 43
+        assert swap.opponent_champion_id == 10
+
+    def test_sanitize_legacy_swaps_normalizes_placeholder_zeros(self, session):
+        match = make_match(session, "EUW1-legacy")
+        swap = add_swap(
+            session,
+            match,
+            accepted=True,
+            requester_position="utility",
+            user_original_pick_order=0,
+            requester_original_pick_order=0,
+            user_final_pick_order=0,
+            requester_final_pick_order=0,
+            champion_id=0,
+            opponent_champion_id=0,
+        )
+        swap.review = SwapRequestReview(request_direction="outgoing", user_position="utility")
+        session.flush()
+
+        changed = sanitize_legacy_swaps(session)
+        session.flush()
+
+        assert changed == 8
+        assert swap.requester_position == "SUPPORT"
+        assert swap.review.user_position == "SUPPORT"
+        assert swap.user_original_pick_order is None
+        assert swap.requester_original_pick_order is None
+        assert swap.user_final_pick_order is None
+        assert swap.requester_final_pick_order is None
+        assert swap.champion_id is None
+        assert swap.opponent_champion_id is None
+
+    def test_purge_abandoned_lcu_matches_removes_only_unfinished(self, session):
+        abandoned = make_match(session, "LCU-dodged", player_win=None)
+        add_swap(session, abandoned, accepted=None, requester_position="SUPPORT")
+        make_match(session, "EUW1-pending", player_win=None)
+        finished = make_match(session, "LCU-finished", player_win=True)
+        add_swap(session, finished, accepted=True, requester_position="TOP")
+        reviewed = make_match(session, "LCU-reviewed", player_win=None)
+        session.add(MatchReviewSnapshot(match_id=reviewed.id, participants=[], teams=[]))
+        session.flush()
+
+        removed = purge_abandoned_lcu_matches(session)
+        session.flush()
+
+        assert removed == 1
+        remaining = {match.riot_match_id for match in session.query(Match).all()}
+        assert remaining == {"EUW1-pending", "LCU-finished", "LCU-reviewed"}
+        assert session.query(SwapRequest).count() == 1
+        assert session.query(SwapRequest).one().match_id == finished.id
+
+    def test_purge_abandoned_lcu_matches_preserves_active_game(self, session):
+        active = make_match(session, "LCU-333", player_win=None)
+        add_swap(session, active, accepted=True, requester_position="SUPPORT")
+        dodged = make_match(session, "LCU-222", player_win=None)
+        add_swap(session, dodged, accepted=False, requester_position="TOP")
+        session.flush()
+
+        removed = purge_abandoned_lcu_matches(session, preserve_riot_match_id="LCU-333")
+        session.flush()
+
+        assert removed == 1
+        assert [match.riot_match_id for match in session.query(Match).all()] == ["LCU-333"]
+        assert session.query(SwapRequest).count() == 1
+        assert session.query(SwapRequest).one().match_id == active.id
+
+    def test_purge_remake_matches_removes_only_short_games(self, session):
+        remake = make_match(session, "LCU-remake", duration_seconds=66, player_win=True)
+        add_swap(session, remake, accepted=True, requester_position="TOP")
+        make_match(session, "LCU-real", duration_seconds=1500, player_win=True)
+        session.flush()
+
+        removed = purge_remake_matches(session)
+
+        assert removed == 1
+        assert [m.riot_match_id for m in session.query(Match).all()] == ["LCU-real"]
+        assert session.query(SwapRequest).count() == 0
 
     def test_unknown_fields_stay_null(self, session):
         EventIngestor(session).handle(

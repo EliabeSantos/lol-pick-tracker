@@ -125,7 +125,7 @@ export default function MatchHistoryPage() {
       {empty && !loading ? (
         <EmptyState
           title="No matches yet"
-          description="Matches appear here as soon as the tracker records champion select data. Nothing is fabricated — this table only shows real database rows."
+          description="Finished matches appear here as soon as the tracker records their result."
         />
       ) : null}
 
