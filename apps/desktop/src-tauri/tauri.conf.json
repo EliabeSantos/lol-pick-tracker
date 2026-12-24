@@ -36,8 +36,5 @@
       "icons/icon.png",
       "icons/icon.ico"
     ]
-  },
-  "updater": {
-    "active": true
   }
 }
