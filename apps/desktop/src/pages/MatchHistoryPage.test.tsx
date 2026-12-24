@@ -143,7 +143,7 @@ describe('MatchHistoryPage', () => {
     // header + 2 data rows
     expect(rows).toHaveLength(3)
     // Queue column shows the friendly id; the riot id stays as a tooltip.
-    expect(within(table).getByText('#420')).toBeInTheDocument()
+    expect(within(table).getByText('Ranked Solo/Duo')).toBeInTheDocument()
     expect(within(table).getByTitle('EUW1-1234567890')).toBeInTheDocument()
     expect(within(table).getByText('Accepted')).toBeInTheDocument()
     expect(within(table).getByText('Win')).toBeInTheDocument()
@@ -161,16 +161,17 @@ describe('MatchHistoryPage', () => {
     const reviewButtons = await screen.findAllByRole('button', { name: 'Open review' })
     await user.click(reviewButtons[0])
 
-    expect(await screen.findByText('Lane pick timing')).toBeInTheDocument()
-    expect(screen.getByText('Your team picked later')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Match review' })).toBeInTheDocument()
+    expect(await screen.findByText('Draft read')).toBeInTheDocument()
+    expect(screen.getByText('Your team later')).toBeInTheDocument()
     expect(screen.getByText('Same phase')).toBeInTheDocument()
-    expect(screen.getByText('Champion pick order')).toBeInTheDocument()
+    expect(screen.getByText('Full sequence')).toBeInTheDocument()
     expect(screen.getByText('#2 · Top')).toBeInTheDocument()
     expect(screen.getByText('#3 · Top')).toBeInTheDocument()
-    expect(screen.getByText('You: 7 → 3')).toBeInTheDocument()
-    expect(screen.getByText('Requester: 3 → 7')).toBeInTheDocument()
+    expect(screen.getByText((_text, element) => element?.textContent === 'Pick 7 → 3')).toBeInTheDocument()
+    expect(screen.getByText((_text, element) => element?.textContent === 'Pick 3 → 7')).toBeInTheDocument()
     expect(screen.getAllByText('Accepted')).toHaveLength(3)
-    expect(screen.getByText('No post-game scoreboard was captured for this match. Reviews are collected while the League client remains open after the game.')).toBeInTheDocument()
+    expect(screen.getByText('No post-game scoreboard was captured. Draft and swap data may still be available below.')).toBeInTheDocument()
   })
 
   it('re-queries when the swap filter changes', async () => {

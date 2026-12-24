@@ -5,12 +5,13 @@ import EmptyState from '../components/EmptyState'
 import ErrorState from '../components/ErrorState'
 import LoadingState from '../components/LoadingState'
 import StatCard from '../components/StatCard'
+import { t } from '../i18n'
 
 function WinRateBars({ stats }: { stats: SwapStats }) {
   const rows = [
-    { label: 'When the swap was accepted', value: stats.win_rate_when_accepted, tone: 'positive' },
-    { label: 'When the swap was rejected', value: stats.win_rate_when_rejected, tone: 'negative' },
-    { label: 'Matches with no swap requests', value: stats.win_rate_without_requests, tone: '' },
+    { label: t('swaps.whenAccepted'), value: stats.win_rate_when_accepted, tone: 'positive' },
+    { label: t('swaps.whenRejected'), value: stats.win_rate_when_rejected, tone: 'negative' },
+    { label: t('swaps.noRequests'), value: stats.win_rate_without_requests, tone: '' },
   ]
   return (
     <div className="bar-list">
@@ -41,7 +42,7 @@ export default function SwapStatsPage() {
     positionQuery.reload()
   }
 
-  if (loading && !swapQuery.data) return <LoadingState label="Loading swap statistics…" />
+  if (loading && !swapQuery.data) return <LoadingState label={t('common.loadingSwapStats')} />
   if (error) return <ErrorState message={error} onRetry={reload} />
   const stats = swapQuery.data
   const positions = positionQuery.data
@@ -50,53 +51,53 @@ export default function SwapStatsPage() {
   return (
     <div className="page">
       <header className="page__header">
-        <h1>Swap Statistics</h1>
-        <p className="page__subtitle">How often swap requests are accepted, and what happens next.</p>
+        <h1>{t('page.swaps')}</h1>
+        <p className="page__subtitle">{t('swaps.subtitle')}</p>
       </header>
 
-      <section className="stat-grid" aria-label="Swap request totals">
-        <StatCard label="Total requests" value={String(stats.total_requests)} />
-        <StatCard label="Accepted" value={String(stats.accepted)} tone="positive" />
-        <StatCard label="Rejected" value={String(stats.rejected)} tone="negative" />
+      <section className="stat-grid" aria-label={t('swaps.requestTotals')}>
+        <StatCard label={t('swaps.totalRequests')} value={String(stats.total_requests)} />
+        <StatCard label={t('common.accepted')} value={String(stats.accepted)} tone="positive" />
+        <StatCard label={t('common.rejected')} value={String(stats.rejected)} tone="negative" />
         <StatCard
-          label="Unknown outcomes"
+          label={t('swaps.unknownOutcomes')}
           value={String(stats.unknown)}
           tone={stats.unknown > 0 ? 'muted' : 'default'}
         />
       </section>
 
-      <section className="panel" aria-label="Win rate comparison">
-        <h2 className="panel__title">Win rate by swap outcome</h2>
+      <section className="panel" aria-label={t('swaps.winRateOutcome')}>
+        <h2 className="panel__title">{t('swaps.winRateOutcome')}</h2>
         <WinRateBars stats={stats} />
         <p className="panel__note">
-          Groups are disjoint: {stats.matches_with_accepted} match
-          {stats.matches_with_accepted === 1 ? '' : 'es'} with an accepted request,{' '}
-          {stats.matches_with_rejected_only} with only rejected requests and{' '}
-          {stats.matches_without_requests} without any request.
+          {t('swaps.groupsDisjoint')}{' '}
+          {t('swaps.withAccepted', { count: stats.matches_with_accepted })}{' '}
+          {t('swaps.withRejectedOnly', { count: stats.matches_with_rejected_only })}{' '}
+          {t('swaps.withoutRequests', { count: stats.matches_without_requests })}
         </p>
       </section>
 
-      <section className="panel" aria-label="Position statistics">
-        <h2 className="panel__title">Position-based statistics</h2>
+      <section className="panel" aria-label={t('swaps.positionStatistics')}>
+        <h2 className="panel__title">{t('swaps.positionStatistics')}</h2>
         <p className="panel__note">
-          Positions come from the requester of each swap request.
+          {t('swaps.positionNote')}
         </p>
         {positions.items.length === 0 ? (
           <EmptyState
-            title="No swap data yet"
-            description="Position statistics appear once swap requests have been recorded."
+            title={t('swaps.emptyTitle')}
+            description={t('swaps.emptyDescription')}
           />
         ) : (
           <div className="table-wrap">
             <table className="data-table">
               <thead>
                 <tr>
-                  <th scope="col">Position</th>
-                  <th scope="col">Requests</th>
-                  <th scope="col">Accepted</th>
-                  <th scope="col">Rejected</th>
-                  <th scope="col">Acceptance rate</th>
-                  <th scope="col">Win rate (accepted)</th>
+                  <th scope="col">{t('swaps.position')}</th>
+                  <th scope="col">{t('swaps.requests')}</th>
+                  <th scope="col">{t('common.accepted')}</th>
+                  <th scope="col">{t('common.rejected')}</th>
+                  <th scope="col">{t('swaps.acceptanceRate')}</th>
+                  <th scope="col">{t('swaps.winRateAccepted')}</th>
                 </tr>
               </thead>
               <tbody>

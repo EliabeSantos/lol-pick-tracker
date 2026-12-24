@@ -1,3 +1,6 @@
+import { t } from '../i18n'
+import { formatNumber } from '../utils/format'
+
 interface PaginationProps {
   page: number
   pages: number
@@ -11,17 +14,22 @@ export default function Pagination({ page, pages, total, disabled = false, onCha
   const hasPrevious = page > 1
   const hasNext = page < pages
   return (
-    <nav className="pagination" aria-label="Pagination">
+    <nav className="pagination" aria-label={t('pagination.label')}>
       <button
         type="button"
         className="button"
         disabled={disabled || !hasPrevious}
         onClick={() => onChange(page - 1)}
       >
-        Previous
+        {t('common.previous')}
       </button>
       <span className="pagination__info" data-testid="pagination-info">
-        Page {page} of {Math.max(pages, 1)} · {total} match{total === 1 ? '' : 'es'}
+        {t('pagination.page', {
+          page: formatNumber(page),
+          pages: formatNumber(Math.max(pages, 1)),
+          total: formatNumber(total),
+          unit: t(total === 1 ? 'common.match' : 'common.matches'),
+        })}
       </span>
       <button
         type="button"
@@ -29,7 +37,7 @@ export default function Pagination({ page, pages, total, disabled = false, onCha
         disabled={disabled || !hasNext}
         onClick={() => onChange(page + 1)}
       >
-        Next
+        {t('common.next')}
       </button>
     </nav>
   )

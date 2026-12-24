@@ -1,10 +1,11 @@
 import type { ReactElement } from 'react'
+import { t, type TranslationKey } from '../i18n'
 
 export type PageId = 'overview' | 'history' | 'swaps' | 'settings'
 
 interface NavItem {
   id: PageId
-  label: string
+  label: TranslationKey
   icon: ReactElement
 }
 
@@ -22,7 +23,7 @@ const ICON_PROPS = {
 const NAV_ITEMS: NavItem[] = [
   {
     id: 'overview',
-    label: 'Overview',
+    label: 'page.overview',
     icon: (
       <svg {...ICON_PROPS} aria-hidden="true">
         <rect x="3" y="3" width="7" height="7" rx="1.5" />
@@ -34,7 +35,7 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     id: 'history',
-    label: 'Match History',
+    label: 'page.history',
     icon: (
       <svg {...ICON_PROPS} aria-hidden="true">
         <path d="M8 6h13M8 12h13M8 18h13" />
@@ -46,7 +47,7 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     id: 'swaps',
-    label: 'Swap Statistics',
+    label: 'page.swaps',
     icon: (
       <svg {...ICON_PROPS} aria-hidden="true">
         <path d="M7 4 3 8l4 4" />
@@ -57,7 +58,7 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     id: 'settings',
-    label: 'Settings',
+    label: 'page.settings',
     icon: (
       <svg {...ICON_PROPS} aria-hidden="true">
         <circle cx="12" cy="12" r="3" />
@@ -80,12 +81,12 @@ export default function Sidebar({ active, onNavigate }: SidebarProps) {
           ◆
         </span>
         <div className="sidebar__brand-text">
-          <span className="sidebar__title">LoL Pick Tracker</span>
-          <span className="sidebar__subtitle">Swap analytics</span>
+          <span className="sidebar__title">{t('app.title')}</span>
+          <span className="sidebar__subtitle">{t('app.brandSubtitle')}</span>
         </div>
       </div>
 
-      <nav className="sidebar__nav" aria-label="Main navigation">
+      <nav className="sidebar__nav" aria-label={t('app.navigation')}>
         {NAV_ITEMS.map((item) => (
           <button
             key={item.id}
@@ -95,14 +96,14 @@ export default function Sidebar({ active, onNavigate }: SidebarProps) {
             onClick={() => onNavigate(item.id)}
           >
             <span className="sidebar__icon">{item.icon}</span>
-            {item.label}
+            {t(item.label)}
           </button>
         ))}
       </nav>
 
       <footer className="sidebar__footer">
-        <span>Local data only</span>
-        <span className="sidebar__footer-dim">No Riot account required</span>
+        <span>{t('app.localData')}</span>
+        <span className="sidebar__footer-dim">{t('app.noRiotAccount')}</span>
       </footer>
     </aside>
   )

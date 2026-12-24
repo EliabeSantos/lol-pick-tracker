@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { t } from '../i18n'
 
 export type BadgeVariant = 'accepted' | 'rejected' | 'pending' | 'none' | 'win' | 'loss' | 'unknown'
 
@@ -7,18 +8,18 @@ interface BadgeProps {
   children: ReactNode
 }
 
-const VARIANT_LABELS: Record<BadgeVariant, string> = {
-  accepted: 'Accepted',
-  rejected: 'Rejected',
-  pending: 'Pending',
-  none: 'No swap',
-  win: 'Win',
-  loss: 'Loss',
-  unknown: 'Unknown',
+const VARIANT_LABELS: Record<BadgeVariant, Parameters<typeof t>[0]> = {
+  accepted: 'common.accepted',
+  rejected: 'common.rejected',
+  pending: 'common.pending',
+  none: 'common.noSwap',
+  win: 'common.win',
+  loss: 'common.loss',
+  unknown: 'common.unknown',
 }
 
 export function badgeLabel(variant: BadgeVariant): string {
-  return VARIANT_LABELS[variant]
+  return t(VARIANT_LABELS[variant])
 }
 
 export default function Badge({ variant, children }: BadgeProps) {

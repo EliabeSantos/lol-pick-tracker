@@ -1,3 +1,5 @@
+import { t } from '../i18n'
+
 interface ErrorStateProps {
   title?: string
   message: string
@@ -5,7 +7,7 @@ interface ErrorStateProps {
 }
 
 export default function ErrorState({
-  title = 'Something went wrong',
+  title = t('error.title'),
   message,
   onRetry,
 }: ErrorStateProps) {
@@ -15,7 +17,7 @@ export default function ErrorState({
       <p className="error-state__message">{message}</p>
       {onRetry ? (
         <button type="button" className="button button--primary" onClick={onRetry}>
-          Try again
+          {t('common.tryAgain')}
         </button>
       ) : null}
     </div>

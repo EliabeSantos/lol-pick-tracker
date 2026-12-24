@@ -1,4 +1,6 @@
 import type { ResultFilter, SwapStatusFilter } from '../types/core'
+import { t } from '../i18n'
+import { formatPosition } from '../utils/format'
 
 export interface HistoryFilters {
   position: string
@@ -23,48 +25,48 @@ export default function FilterBar({ value, onChange }: FilterBarProps) {
   const update = (patch: Partial<HistoryFilters>) => onChange({ ...value, ...patch })
 
   return (
-    <div className="filter-bar" role="group" aria-label="Match filters">
+    <div className="filter-bar" role="group" aria-label={t('filters.label')}>
       <label className="filter-bar__field">
-        <span>Position</span>
+        <span>{t('filters.position')}</span>
         <select
           value={value.position}
           onChange={(event) => update({ position: event.target.value })}
-          aria-label="Filter by position"
+          aria-label={t('filters.position')}
         >
-          <option value="">All positions</option>
+          <option value="">{t('filters.allPositions')}</option>
           {POSITIONS.map((position) => (
             <option key={position} value={position}>
-              {position}
+              {formatPosition(position)}
             </option>
           ))}
         </select>
       </label>
 
       <label className="filter-bar__field">
-        <span>Swap</span>
+        <span>{t('filters.swap')}</span>
         <select
           value={value.swapStatus}
           onChange={(event) => update({ swapStatus: event.target.value as SwapStatusFilter })}
-          aria-label="Filter by swap status"
+          aria-label={t('filters.filterSwap')}
         >
-          <option value="any">Any swap status</option>
-          <option value="accepted">Accepted</option>
-          <option value="rejected">Rejected</option>
-          <option value="pending">Pending</option>
-          <option value="none">No swap</option>
+          <option value="any">{t('filters.anySwap')}</option>
+          <option value="accepted">{t('common.accepted')}</option>
+          <option value="rejected">{t('common.rejected')}</option>
+          <option value="pending">{t('common.pending')}</option>
+          <option value="none">{t('common.noSwap')}</option>
         </select>
       </label>
 
       <label className="filter-bar__field">
-        <span>Result</span>
+        <span>{t('filters.result')}</span>
         <select
           value={value.result}
           onChange={(event) => update({ result: event.target.value as ResultFilter })}
-          aria-label="Filter by result"
+          aria-label={t('filters.filterResult')}
         >
-          <option value="any">Any result</option>
-          <option value="win">Win</option>
-          <option value="loss">Loss</option>
+          <option value="any">{t('filters.anyResult')}</option>
+          <option value="win">{t('common.win')}</option>
+          <option value="loss">{t('common.loss')}</option>
         </select>
       </label>
 
@@ -76,7 +78,7 @@ export default function FilterBar({ value, onChange }: FilterBarProps) {
           value.position === '' && value.swapStatus === 'any' && value.result === 'any'
         }
       >
-        Reset
+        {t('common.reset')}
       </button>
     </div>
   )
