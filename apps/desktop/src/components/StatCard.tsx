@@ -1,6 +1,8 @@
+import type { ReactNode } from 'react'
+
 interface StatCardProps {
   label: string
-  value: string
+  value: ReactNode
   hint?: string
   tone?: 'default' | 'positive' | 'negative' | 'muted'
 }

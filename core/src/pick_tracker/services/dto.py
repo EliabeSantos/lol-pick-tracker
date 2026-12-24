@@ -113,6 +113,7 @@ class MatchSummary(_Dto):
     match_id: int
     riot_match_id: str
     started_at: datetime | None
+    queue_id: int | None
     user_position: str | None
     user_champion_id: int | None
     opponent_champion_id: int | None

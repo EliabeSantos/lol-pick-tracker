@@ -223,6 +223,7 @@ class MatchService:
             match_id=match.id,
             riot_match_id=match.riot_match_id,
             started_at=match.started_at,
+            queue_id=match.queue_id,
             user_position=user_position,
             user_champion_id=user_champion_id,
             opponent_champion_id=opponent_champion_id,

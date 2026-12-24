@@ -1,11 +1,14 @@
 import { useState } from 'react'
 import { useCoreQuery } from '../hooks/useCoreQuery'
 import type { MatchPage, MatchReview } from '../types/core'
-import { formatChampion, formatDate, formatPosition } from '../utils/format'
+import { formatDate, formatPosition, formatQueue, formatTeam } from '../utils/format'
+import { useGameData } from '../services/gameData'
 import Badge, { badgeLabel, type BadgeVariant } from '../components/Badge'
+import ChampionLabel from '../components/ChampionLabel'
 import EmptyState from '../components/EmptyState'
 import ErrorState from '../components/ErrorState'
 import FilterBar, { DEFAULT_FILTERS, type HistoryFilters } from '../components/FilterBar'
+import ItemIcons from '../components/ItemIcons'
 import LoadingState from '../components/LoadingState'
 import Pagination from '../components/Pagination'
 
@@ -28,6 +31,7 @@ export default function MatchHistoryPage() {
   const [filters, setFilters] = useState<HistoryFilters>(DEFAULT_FILTERS)
   const [page, setPage] = useState(1)
   const [reviewId, setReviewId] = useState<number | null>(null)
+  useGameData() // queue names for the match list
 
   const payload = {
     page,
@@ -80,7 +84,7 @@ export default function MatchHistoryPage() {
           <table className="data-table">
             <thead>
               <tr>
-                <th scope="col">Match ID</th>
+                <th scope="col">Queue</th>
                 <th scope="col">Date</th>
                 <th scope="col">Position</th>
                 <th scope="col">Champion</th>
@@ -93,11 +97,11 @@ export default function MatchHistoryPage() {
             <tbody>
               {data.items.map((match) => (
                 <tr key={match.match_id}>
-                  <td className="mono">{match.riot_match_id}</td>
+                  <td title={match.riot_match_id}>{formatQueue(match.queue_id)}</td>
                   <td>{formatDate(match.started_at)}</td>
                   <td>{formatPosition(match.user_position)}</td>
-                  <td className="mono">{formatChampion(match.user_champion_id)}</td>
-                  <td className="mono">{formatChampion(match.opponent_champion_id)}</td>
+                  <td><ChampionLabel id={match.user_champion_id} /></td>
+                  <td><ChampionLabel id={match.opponent_champion_id} /></td>
                   <td>
                     <Badge variant={swapBadgeVariant(match.swap_status)}>
                       {badgeLabel(swapBadgeVariant(match.swap_status))}
@@ -145,13 +149,16 @@ export default function MatchHistoryPage() {
 
 function MatchReviewPanel({ matchId, onClose }: { matchId: number; onClose: () => void }) {
   const { data, error, loading, reload } = useCoreQuery<MatchReview>('matches.review', { match_id: matchId })
+  useGameData() // queue/team labels below
+  const userTeamId = data?.teams.find((team) => team.is_user_team)?.team_id ?? null
+  const queueLabel = data && data.queue_id !== null ? formatQueue(data.queue_id) : null
   return <section className="panel review-panel" aria-label="Match review">
     <div className="review-panel__heading"><h2 className="panel__title">Match review</h2><button type="button" className="text-button" onClick={onClose}>Close</button></div>
     {loading ? <LoadingState label="Loading review…" /> : error ? <ErrorState message={error} onRetry={reload} /> : !data || data.participants.length === 0 ? <p className="panel__note">No post-game scoreboard was captured for this match. Reviews are collected while the League client remains open after the game.</p> : <>
-      <p className="panel__note">{formatDate(data.started_at)} · {data.game_mode ?? 'League of Legends'} · {data.duration_seconds ? `${Math.floor(data.duration_seconds / 60)}m ${data.duration_seconds % 60}s` : 'Duration unavailable'}</p>
-      {data.teams.length ? <><h3>Team objectives</h3><div className="table-wrap"><table className="data-table"><thead><tr><th>Team</th><th>Result</th><th>Kills</th><th>Towers</th><th>Inhibitors</th><th>Dragons</th><th>Barons</th><th>Heralds</th></tr></thead><tbody>{data.teams.map((team, index) => <tr key={`${team.team_id}-${index}`}><td>{team.is_user_team ? 'Your team' : `Team ${team.team_id ?? index + 1}`}</td><td>{team.win === true ? 'Win' : team.win === false ? 'Loss' : 'Unknown'}</td><td>{team.kills}</td><td>{team.towers}</td><td>{team.inhibitors}</td><td>{team.dragons}</td><td>{team.barons}</td><td>{team.heralds}</td></tr>)}</tbody></table></div></> : null}
-      {data.swap_requests.length ? <><h3>Swap requests</h3><div className="table-wrap"><table className="data-table"><thead><tr><th>Direction</th><th>Position</th><th>Champions</th><th>Pick order</th><th>Outcome</th></tr></thead><tbody>{data.swap_requests.map((swap, index) => <tr key={`${swap.created_at}-${index}`}><td>{swap.request_direction ?? 'Unknown'}</td><td>{formatPosition(swap.user_position ?? swap.requester_position)}</td><td>{formatChampion(swap.user_champion_id)} ↔ {formatChampion(swap.counterpart_champion_id)}</td><td>{swap.user_original_pick_order ?? '—'} → {swap.user_final_pick_order ?? '—'}</td><td>{swap.accepted === true ? 'Accepted' : swap.accepted === false ? 'Declined' : 'Unknown'}</td></tr>)}</tbody></table></div></> : null}
-      <h3>Scoreboard</h3><div className="table-wrap"><table className="data-table"><thead><tr><th>Team</th><th>Position</th><th>Champion</th><th>K / D / A</th><th>CS</th><th>Gold</th><th>Champion damage</th><th>Vision</th><th>Items</th></tr></thead><tbody>{data.participants.map((player, index) => <tr key={`${player.team_id}-${player.team_position}-${index}`} className={player.is_user ? 'review-player--user' : undefined}><td>{player.team_id ?? '—'}{player.win === true ? ' · Win' : player.win === false ? ' · Loss' : ''}</td><td>{formatPosition(player.team_position)}</td><td className="mono">{formatChampion(player.champion_id)}</td><td>{player.kills}/{player.deaths}/{player.assists}</td><td>{player.cs}</td><td>{player.gold_earned.toLocaleString()}</td><td>{player.damage_to_champions.toLocaleString()}</td><td>{player.vision_score}</td><td className="mono">{player.items.join(', ') || '—'}</td></tr>)}</tbody></table></div>
+      <p className="panel__note">{formatDate(data.started_at)} · {queueLabel ?? data.game_mode ?? 'League of Legends'} · {data.duration_seconds ? `${Math.floor(data.duration_seconds / 60)}m ${data.duration_seconds % 60}s` : 'Duration unavailable'}</p>
+      {data.teams.length ? <><h3>Team objectives</h3><div className="table-wrap"><table className="data-table"><thead><tr><th>Team</th><th>Result</th><th>Kills</th><th>Towers</th><th>Inhibitors</th><th>Dragons</th><th>Barons</th><th>Heralds</th></tr></thead><tbody>{data.teams.map((team, index) => <tr key={`${team.team_id}-${index}`}><td>{formatTeam(team.team_id, userTeamId)}</td><td>{team.win === true ? 'Win' : team.win === false ? 'Loss' : 'Unknown'}</td><td>{team.kills}</td><td>{team.towers}</td><td>{team.inhibitors}</td><td>{team.dragons}</td><td>{team.barons}</td><td>{team.heralds}</td></tr>)}</tbody></table></div></> : null}
+      {data.swap_requests.length ? <><h3>Swap requests</h3><div className="table-wrap"><table className="data-table"><thead><tr><th>Direction</th><th>Position</th><th>Champions</th><th>Pick order</th><th>Outcome</th></tr></thead><tbody>{data.swap_requests.map((swap, index) => <tr key={`${swap.created_at}-${index}`}><td>{swap.request_direction ?? 'Unknown'}</td><td>{formatPosition(swap.user_position ?? swap.requester_position)}</td><td><ChampionLabel id={swap.user_champion_id} /> ↔ <ChampionLabel id={swap.counterpart_champion_id} /></td><td>{swap.user_original_pick_order ?? '—'} → {swap.user_final_pick_order ?? '—'}</td><td>{swap.accepted === true ? 'Accepted' : swap.accepted === false ? 'Declined' : 'Unknown'}</td></tr>)}</tbody></table></div></> : null}
+      <h3>Scoreboard</h3><div className="table-wrap"><table className="data-table"><thead><tr><th>Team</th><th>Position</th><th>Champion</th><th>K / D / A</th><th>CS</th><th>Gold</th><th>Champion damage</th><th>Vision</th><th>Items</th></tr></thead><tbody>{data.participants.map((player, index) => <tr key={`${player.team_id}-${player.team_position}-${index}`} className={player.is_user ? 'review-player--user' : undefined}><td>{formatTeam(player.team_id)}{player.win === true ? ' · Win' : player.win === false ? ' · Loss' : ''}</td><td>{formatPosition(player.team_position)}</td><td><ChampionLabel id={player.champion_id} /></td><td>{player.kills}/{player.deaths}/{player.assists}</td><td>{player.cs}</td><td>{player.gold_earned.toLocaleString()}</td><td>{player.damage_to_champions.toLocaleString()}</td><td>{player.vision_score}</td><td><ItemIcons items={player.items} /></td></tr>)}</tbody></table></div>
     </>}
   </section>
 }

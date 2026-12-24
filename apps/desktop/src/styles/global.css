@@ -753,3 +753,47 @@ input[type='search']:focus {
     gap: 2px;
   }
 }
+
+/* ==========================================================================
+   Static game data — champion / item labels (loaded from Riot CDNs)
+   ========================================================================== */
+
+.champion-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  white-space: nowrap;
+}
+
+.champion-label__icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  object-fit: cover;
+  background: var(--surface-2);
+  flex: none;
+}
+
+.item-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+
+.item-icons__icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 3px;
+  object-fit: cover;
+  background: var(--surface-2);
+}
+
+.item-icons__fallback {
+  font-size: 0.72rem;
+  color: var(--text-faint);
+}
+
+.cell-placeholder {
+  color: var(--text-faint);
+}

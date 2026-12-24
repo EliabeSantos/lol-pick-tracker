@@ -26,6 +26,7 @@ const SEEDED_PAGE: MatchPage = {
       match_id: 1,
       riot_match_id: 'EUW1-1234567890',
       started_at: '2026-05-01T18:00:00+00:00',
+      queue_id: 420,
       user_position: 'TOP',
       user_champion_id: 64,
       opponent_champion_id: 103,
@@ -36,6 +37,7 @@ const SEEDED_PAGE: MatchPage = {
       match_id: 2,
       riot_match_id: 'EUW1-9876543210',
       started_at: null,
+      queue_id: null,
       user_position: null,
       user_champion_id: null,
       opponent_champion_id: null,
@@ -78,7 +80,9 @@ describe('MatchHistoryPage', () => {
     const rows = within(table).getAllByRole('row')
     // header + 2 data rows
     expect(rows).toHaveLength(3)
-    expect(within(table).getByText('EUW1-1234567890')).toBeInTheDocument()
+    // Queue column shows the friendly id; the riot id stays as a tooltip.
+    expect(within(table).getByText('#420')).toBeInTheDocument()
+    expect(within(table).getByTitle('EUW1-1234567890')).toBeInTheDocument()
     expect(within(table).getByText('Accepted')).toBeInTheDocument()
     expect(within(table).getByText('Win')).toBeInTheDocument()
     expect(within(table).getByText('#64')).toBeInTheDocument()

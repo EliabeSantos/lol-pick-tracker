@@ -143,6 +143,7 @@ export interface MatchSummary {
   match_id: number
   riot_match_id: string
   started_at: string | null
+  queue_id: number | null
   user_position: string | null
   user_champion_id: number | null
   opponent_champion_id: number | null
