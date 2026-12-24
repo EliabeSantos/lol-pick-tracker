@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import Sidebar, { type PageId } from './components/Sidebar'
 import { t, type TranslationKey } from './i18n'
 import MatchHistoryPage from './pages/MatchHistoryPage'
@@ -15,6 +15,25 @@ const PAGE_TITLE_KEYS: Record<PageId, TranslationKey> = {
 
 export default function App() {
   const [page, setPage] = useState<PageId>('overview')
+  const [updateAvailable, setUpdateAvailable] = useState(false)
+  const [checkingUpdate, setCheckingUpdate] = useState(false)
+
+  useEffect(() => {
+    const checkForUpdates = async () => {
+      setCheckingUpdate(true)
+      try {
+        const result = await window.__TAURI__.updater.checkForUpdates()
+        if (result) {
+          setUpdateAvailable(result.updateAvailable)
+        }
+      } catch (error) {
+        console.error('Error checking for updates:', error)
+      } finally {
+        setCheckingUpdate(false)
+      }
+    }
+    checkForUpdates()
+  }, [])
 
   return (
     <div className="app-shell">
@@ -29,6 +48,19 @@ export default function App() {
           {page === 'history' ? <MatchHistoryPage /> : null}
           {page === 'swaps' ? <SwapStatsPage /> : null}
           {page === 'settings' ? <SettingsPage /> : null}
+          {checkingUpdate && <p>Checking for updates…</p>}
+          {updateAvailable && !checkingUpdate && (
+            <p style={{ marginTop: '1rem' }}>
+              Atualização disponível!{' '}
+              <a
+                href="#"
+                onClick={() => window.__TAURI__.updater.downloadUpdate()}
+                style={{ color: 'var(--primary)', textDecoration: 'underline' }}
+              >
+                Clique aqui para atualizar
+              </a>
+            </p>
+          )}
         </div>
       </main>
     </div>
