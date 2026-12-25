@@ -291,11 +291,24 @@ function SwapRequestReview({ swaps }: { swaps: MatchReview['swap_requests'] }) {
     <div className="review-section__heading"><div><h3 id="review-swaps-title">{t('review.swapRequests')}</h3><p>{t('review.swapSubtitle')}</p></div></div>
     <div className="review-swap-list">
       {swaps.map((swap, index) => {
-        const status: BadgeVariant = swap.accepted === true ? 'accepted' : swap.accepted === false ? 'rejected' : 'pending'
+        // Define o status do badge: accepted, rejected ou pending (se ainda não resolvido)
+        const isAccepted = swap.accepted === true
+        const isRejected = swap.accepted === false
+        const status: BadgeVariant = isAccepted
+          ? 'accepted'
+          : isRejected
+            ? 'rejected'
+            : 'pending'
+        // Rótulo do contrapartida baseado na direção da solicitação
         const counterpartLabel = swap.request_direction === 'incoming' ? t('review.requester') : t('review.teammate')
         return <article className={`review-swap review-swap--${status}`} key={`${swap.created_at}-${index}`}>
           <header className="review-swap__header">
-            <div><Badge variant={status}>{badgeLabel(status)}</Badge><span>{swap.request_direction === 'incoming' ? t('review.incomingRequest') : swap.request_direction === 'outgoing' ? t('review.requestSent') : t('review.directionUnknown')}</span></div>
+            <div>
+              {/* Badge com rótulo adequado */}
+              <Badge variant={status}>{badgeLabel(status)}</Badge>
+              {/* Mostra se a solicitação foi enviada pelo usuário ou recebida */}
+              <span>{swap.request_direction === 'incoming' ? t('review.incomingRequest') : t('review.requestSent')}</span>
+            </div>
             <span className="review-swap__position">{formatPosition(swap.user_position ?? swap.requester_position)}</span>
           </header>
           <div className="review-swap__exchange">

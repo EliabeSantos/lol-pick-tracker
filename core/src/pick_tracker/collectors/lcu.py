@@ -739,22 +739,28 @@ class LcuCollector(Collector):
         self,
         observed: _ObservedSwap,
         accepted: bool,
-        session_id: str,
-        pick_orders: dict[int, tuple[int, ...]],
-        session: dict[str, object],
-        team: list[dict[str, object]],
+        session_id: str | None,
+        pick_orders: dict[int, tuple[int, ...]] | None,
+        session: dict[str, object] | None,
+        team: list[dict[str, object]] | None,
     ) -> None:
-        _refresh_swap_champions(observed, session, team)
-        user_cell_id, counterpart_cell_id = _current_swap_cells(observed, session, team)
-        requester_cell_id = (
-            user_cell_id if observed.request_direction == "outgoing" else counterpart_cell_id
-        )
-        user_final = _first_order(pick_orders, user_cell_id)
-        requester_final = _first_order(pick_orders, requester_cell_id)
+        if session is not None and team is not None:
+            _refresh_swap_champions(observed, session, team)
+            user_cell_id, counterpart_cell_id = _current_swap_cells(observed, session, team)
+        else:
+            user_cell_id = counterpart_cell_id = None
+        if pick_orders is not None:
+            requester_cell_id = (
+                user_cell_id if observed.request_direction == "outgoing" else counterpart_cell_id
+            )
+            user_final = _first_order(pick_orders, user_cell_id)
+            requester_final = _first_order(pick_orders, requester_cell_id)
+        else:
+            user_final = requester_final = None
         self._queue_event(
             SwapRequestResolved(
                 type="swap.resolved",
-                riot_match_id=f"LCU-{session_id}",
+                riot_match_id=f"LCU-{session_id}" if session_id else "",
                 accepted=accepted,
                 user_final_pick_order=user_final,
                 requester_final_pick_order=requester_final,
