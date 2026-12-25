@@ -42,7 +42,14 @@ class TestIpcServerLoop:
             json.dumps({"type": "request", "id": str(i), "method": method, "payload": {}}).encode()
             + b"\n"
             for i, method in enumerate(
-                ["system.ping", "stats.overview", "stats.swaps", "stats.positions"], start=1
+                [
+                    "system.ping",
+                    "stats.overview",
+                    "stats.swaps",
+                    "stats.positions",
+                    "stats.draft",
+                ],
+                start=1,
             )
         )
         stdout = io.BytesIO()
@@ -50,12 +57,13 @@ class TestIpcServerLoop:
         server.serve_forever()
 
         responses = _read_responses(stdout)
-        assert [r["id"] for r in responses] == ["1", "2", "3", "4"]
+        assert [r["id"] for r in responses] == ["1", "2", "3", "4", "5"]
         assert all(r["ok"] for r in responses)
         # Empty database => zeros everywhere, never nulls.
         assert responses[1]["result"]["total_matches"] == 0
         assert responses[2]["result"]["accepted"] == 0
         assert responses[3]["result"]["items"] == []
+        assert responses[4]["result"]["position_win_rates"] == []
 
     def test_malformed_line_without_id_is_skipped(self, core):
         stdin = io.BytesIO(b"this is not json\n")
@@ -140,6 +148,7 @@ def test_dispatcher_registers_expected_methods(core):
         "matches.review",
         "settings.get",
         "settings.update",
+        "stats.draft",
         "stats.overview",
         "stats.positions",
         "stats.swaps",

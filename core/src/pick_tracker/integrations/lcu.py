@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 from urllib.error import HTTPError, URLError
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 from pydantic import BaseModel, ConfigDict
@@ -239,6 +240,10 @@ class LcuClient(Protocol):
         """Return a recent page from the logged-in player's match history."""
         ...
 
+    def match_details(self, game_id: str) -> dict[str, object]:
+        """Return one complete match-history entry by its game ID."""
+        ...
+
     def pick_order_swaps(self) -> list[dict[str, object]]:
         """Return the current pick-order swap contracts, or an empty list."""
         ...
@@ -263,6 +268,12 @@ class UnavailableLcuClient:
         raise IntegrationUnavailable("League client is unavailable")
 
     def match_history(self) -> dict[str, object]:
+        raise IntegrationUnavailable("League client is unavailable")
+
+    def match_details(self, _game_id: str) -> dict[str, object]:
+        raise IntegrationUnavailable("League client is unavailable")
+
+    def pick_order_swaps(self) -> list[dict[str, object]]:
         raise IntegrationUnavailable("League client is unavailable")
 
 
@@ -337,6 +348,13 @@ class LocalLcuClient:
         value = self.get(
             "/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=20"
         )
+        return value if isinstance(value, dict) else {}
+
+    def match_details(self, game_id: str) -> dict[str, object]:
+        # The list endpoint can briefly expose an incomplete entry right after
+        # a game; the single-game endpoint carries the full scoreboard once
+        # the client has processed it.
+        value = self.get(f"/lol-match-history/v1/games/{quote(str(game_id), safe='')}")
         return value if isinstance(value, dict) else {}
 
     def pick_order_swaps(self) -> list[dict[str, object]]:

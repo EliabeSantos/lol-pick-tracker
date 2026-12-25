@@ -13,6 +13,8 @@ from pydantic import BaseModel, ConfigDict
 
 __all__ = [
     "AppSettings",
+    "ChampionWinRateStat",
+    "DraftStats",
     "LcuStatus",
     "MatchPage",
     "MatchReview",
@@ -22,10 +24,15 @@ __all__ = [
     "MatchReviewTeam",
     "MatchSummary",
     "OverviewStats",
+    "PickOrderStat",
+    "PickTimingStats",
     "PingResult",
+    "PositionPickTimingStat",
     "PositionStat",
     "PositionStats",
+    "PositionWinRateStat",
     "SwapStats",
+    "TimingBreakdown",
 ]
 
 SwapStatus = Literal["accepted", "rejected", "pending", "none"]
@@ -108,6 +115,51 @@ class PositionStat(_Dto):
 
 class PositionStats(_Dto):
     items: list[PositionStat]
+
+
+class PositionWinRateStat(_Dto):
+    position: str
+    games: int
+    wins: int
+    win_rate: float
+
+
+class PickOrderStat(_Dto):
+    pick_order: int
+    games: int
+    wins: int
+    win_rate: float
+
+
+class TimingBreakdown(_Dto):
+    games: int
+    wins: int
+    win_rate: float
+
+
+class PickTimingStats(_Dto):
+    before: TimingBreakdown
+    same_phase: TimingBreakdown
+    after: TimingBreakdown
+
+
+class PositionPickTimingStat(PickTimingStats):
+    position: str
+
+
+class ChampionWinRateStat(_Dto):
+    champion_id: int
+    games: int
+    wins: int
+    win_rate: float
+
+
+class DraftStats(_Dto):
+    position_win_rates: list[PositionWinRateStat]
+    pick_order_stats: list[PickOrderStat]
+    timing_overall: PickTimingStats
+    timing_by_position: list[PositionPickTimingStat]
+    champion_win_rates: list[ChampionWinRateStat]
 
 
 class MatchSummary(_Dto):

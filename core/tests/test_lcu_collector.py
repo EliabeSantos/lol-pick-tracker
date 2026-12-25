@@ -24,6 +24,7 @@ class FakeLcuClient:
         self.flow: dict[str, object] = {}
         self.eog: dict[str, object] = {}
         self.history: dict[str, object] = {}
+        self.details: dict[str, dict[str, object]] = {}
         self.summoner: dict[str, object] = {}
         self.swaps: list[dict[str, object]] = []
 
@@ -48,6 +49,9 @@ class FakeLcuClient:
     def match_history(self) -> dict[str, object]:
         return self.history
 
+    def match_details(self, game_id: str) -> dict[str, object]:
+        return self.details.get(str(game_id), {})
+
     def pick_order_swaps(self) -> list[dict[str, object]]:
         return self.swaps
 
@@ -56,6 +60,7 @@ class FakeLcuClient:
 def instant_recovery(monkeypatch) -> None:
     """Remove the retry throttle so each poll may run a recovery pass."""
     monkeypatch.setattr(lcu_module, "RECOVERY_RETRY_SECONDS", 0.0)
+    monkeypatch.setattr(lcu_module, "RECOVERY_DETAIL_RETRY_SECONDS", 0.0)
 
 
 @pytest.fixture
@@ -899,6 +904,191 @@ class TestRecoveryFromMatchHistory:
         user = next(p for p in found[0].participants if p.is_user)
         assert user.champion_id == 23
 
+    def test_identity_enriched_from_summoner_when_champ_select_had_puuid(
+        self, client: FakeLcuClient, harness
+    ):
+        collector, events = harness
+        session = pick_order_session(111)
+        session["myTeam"][0]["puuid"] = "puuid-1"  # local player already has a PUUID
+        client.phase = "ChampSelect"
+        client.champ = session
+        client.swaps = []
+        collector._poll()
+        enter_live_game(client, 111)
+        collector._poll()
+
+        client.phase = "Lobby"
+        # The current-summoner lookup still runs so the legacy summoner ID is
+        # also available for history payloads that omit PUUIDs.
+        client.summoner = {"summonerId": 555, "puuid": "puuid-1"}
+        game = history_game(111)
+        for identity in game["participantIdentities"]:
+            identity["player"] = {"summonerId": 555} if identity["participantId"] == 1 else {}
+        client.history = {"games": {"games": [game]}}
+        collector._poll()
+
+        found = reviews(events)
+        assert len(found) == 1
+        assert found[0].player_win is True
+
+    def test_partial_history_entry_keeps_retrying_until_scoreboard_syncs(
+        self, client: FakeLcuClient, harness
+    ):
+        collector, events = harness
+        enter_champ_select(client, 111)
+        collector._poll()
+        enter_live_game(client, 111)
+        collector._poll()
+
+        client.phase = "Lobby"
+        client.summoner = {"summonerId": 555, "puuid": "puuid-1"}
+        partial = history_game(111)
+        partial["participants"] = []
+        partial["participantIdentities"] = []
+        partial["gameEndOfGameResult"] = "Win"
+        client.history = {"games": {"games": [partial]}}
+        collector._poll()
+
+        # The result is saved immediately, but the missing scoreboard must
+        # not mark the game as permanently unrecoverable.
+        assert [e.type for e in events] == ["match.completed"]
+        assert "111" in collector._recovery_queue
+        assert "111" not in collector._recovery_reviewed
+
+        client.history = {"games": {"games": [history_game(111)]}}
+        collector._poll()
+
+        found = reviews(events)
+        assert len(found) == 1
+        assert found[0].riot_match_id == "LCU-111"
+        assert len(found[0].participants) == 4
+        assert collector._recovery_queue == []
+        assert [e.type for e in events].count("match.completed") == 1
+
+    def test_partial_history_entry_is_completed_from_match_details(
+        self, client: FakeLcuClient, harness
+    ):
+        collector, events = harness
+        enter_champ_select(client, 111)
+        collector._poll()
+        enter_live_game(client, 111)
+        collector._poll()
+
+        client.phase = "Lobby"
+        client.summoner = {"summonerId": 555, "puuid": "puuid-1"}
+        partial = history_game(111)
+        partial["participants"] = []
+        partial["participantIdentities"] = []
+        partial["gameEndOfGameResult"] = "Win"
+        client.history = {"games": {"games": [partial]}}
+        client.details["111"] = history_game(111)
+        collector._poll()
+
+        found = reviews(events)
+        assert len(found) == 1
+        assert len(found[0].participants) == 4
+        assert collector._recovery_queue == []
+
+    def test_history_game_outside_recent_page_is_recovered_from_match_details(
+        self, client: FakeLcuClient, harness
+    ):
+        collector, events = harness
+        enter_champ_select(client, 111)
+        collector._poll()
+        enter_live_game(client, 111)
+        collector._poll()
+
+        client.phase = "Lobby"
+        client.summoner = {"summonerId": 555, "puuid": "puuid-1"}
+        client.history = {"games": {"games": []}}
+        client.details["111"] = history_game(111)
+        collector._poll()
+
+        found = reviews(events)
+        assert len(found) == 1
+        assert found[0].player_win is True
+        assert collector._recovery_queue == []
+
+    def test_history_list_with_only_local_player_is_completed_from_details(
+        self, client: FakeLcuClient, harness
+    ):
+        collector, events = harness
+        enter_champ_select(client, 111)
+        collector._poll()
+        enter_live_game(client, 111)
+        collector._poll()
+
+        client.phase = "Lobby"
+        client.summoner = {"summonerId": 555, "puuid": "puuid-1"}
+        # Real LCU list entries can expose just the local participant; the
+        # complete scoreboard and every final position come from the details
+        # endpoint. A partial entry must not be accepted as a full review.
+        list_entry = history_game(111)
+        list_entry["participants"] = [list_entry["participants"][0]]
+        list_entry["participantIdentities"] = [list_entry["participantIdentities"][0]]
+        client.history = {"games": {"games": [list_entry]}}
+        client.details["111"] = history_game(111)
+        collector._poll()
+
+        found = reviews(events)
+        assert len(found) == 1
+        assert len(found[0].participants) == 4
+        assert {p.team_id for p in found[0].participants} == {100, 200}
+        assert {p.team_position for p in found[0].participants if not p.is_user} == {
+            "JUNGLE",
+            "BOTTOM",
+            "SUPPORT",
+        }
+        assert [e.type for e in events] == ["match.reviewed"]
+        assert collector._recovery_queue == []
+
+    def test_history_list_with_nested_game_detail_is_accepted_directly(
+        self, client: FakeLcuClient, harness
+    ):
+        collector, events = harness
+        enter_champ_select(client, 111)
+        collector._poll()
+        enter_live_game(client, 111)
+        collector._poll()
+
+        client.phase = "Lobby"
+        client.summoner = {"summonerId": 555, "puuid": "puuid-1"}
+        list_entry = history_game(111)
+        list_entry["participants"] = [list_entry["participants"][0]]
+        list_entry["participantIdentities"] = [list_entry["participantIdentities"][0]]
+        list_entry["gameDetail"] = history_game(111)
+        client.history = {"games": {"games": [list_entry]}}
+        client.details = {}
+        collector._poll()
+
+        found = reviews(events)
+        assert len(found) == 1
+        assert len(found[0].participants) == 4
+        assert [e.type for e in events] == ["match.reviewed"]
+        assert collector._recovery_queue == []
+
+    def test_partial_list_entry_still_recovers_result_when_details_fail(
+        self, client: FakeLcuClient, harness
+    ):
+        collector, events = harness
+        enter_champ_select(client, 111)
+        collector._poll()
+        enter_live_game(client, 111)
+        collector._poll()
+
+        client.phase = "Lobby"
+        client.summoner = {"summonerId": 555, "puuid": "puuid-1"}
+        list_entry = history_game(111)
+        list_entry["participants"] = [list_entry["participants"][0]]
+        list_entry["participantIdentities"] = [list_entry["participantIdentities"][0]]
+        list_entry["gameEndOfGameResult"] = "Win"
+        client.history = {"games": {"games": [list_entry]}}
+        collector._poll()
+
+        assert [e.type for e in events] == ["match.completed"]
+        assert "111" in collector._recovery_queue
+        assert "111" not in collector._recovery_reviewed
+
     def test_previous_game_survives_a_new_draft(self, client: FakeLcuClient, harness):
         collector, events = harness
         enter_champ_select(client, 111)
@@ -923,6 +1113,34 @@ class TestRecoveryFromMatchHistory:
         assert len(found) == 1
         assert found[0].riot_match_id == "LCU-111"
         assert found[0].player_win is True
+
+    def test_previous_game_survives_a_new_draft_in_startup_recovery(self, client: FakeLcuClient):
+        collector = LcuCollector(client, recovery_game_ids=["LCU-111"])
+        events: list = []
+        collector._callback = events.append
+        client.phase = "Lobby"
+        client.summoner = {"summonerId": 555, "puuid": "puuid-1"}
+        client.history = {"games": {"games": [history_game(111)]}}
+        collector._poll()
+
+        found = reviews(events)
+        assert len(found) == 1
+        assert found[0].riot_match_id == "LCU-111"
+        assert collector._recovery_queue == []
+
+    def test_startup_recovery_can_use_match_details(self, client: FakeLcuClient):
+        collector = LcuCollector(client, recovery_game_ids=["111"])
+        events: list = []
+        collector._callback = events.append
+        client.phase = "Lobby"
+        client.summoner = {"summonerId": 555, "puuid": "puuid-1"}
+        client.details["111"] = history_game(111)
+        collector._poll()
+
+        found = reviews(events)
+        assert len(found) == 1
+        assert found[0].riot_match_id == "LCU-111"
+        assert collector._recovery_queue == []
 
     def test_gives_up_after_attempt_cap_without_requeueing(
         self, client: FakeLcuClient, harness, monkeypatch
@@ -1038,6 +1256,25 @@ class TestWinOnlyFallback:
         assert completed[0].player_win is False
         assert completed[0].riot_match_id == "LCU-111"
         assert reviews(events) == []
+
+
+class TestHistoryPositions:
+    @pytest.mark.parametrize(
+        ("row", "expected"),
+        [
+            ({"timeline": {"lane": "MIDDLE", "role": "SOLO"}}, "MID"),
+            ({"timeline": {"lane": "BOTTOM", "role": "DUO_SUPPORT"}}, "SUPPORT"),
+            ({"timeline": {"lane": "NONE", "role": "DUO_SUPPORT"}}, "SUPPORT"),
+            ({"timeline": {"lane": "NONE", "role": "DUO_CARRY"}}, "BOTTOM"),
+            ({"stats": {"role": "DUO_SUPPORT"}}, "SUPPORT"),
+            ({"stats": {"lane": "MIDDLE", "role": "SOLO"}}, "MID"),
+            ({"lane": "UTILITY"}, "SUPPORT"),
+            ({"teamPosition": "JUNGLE"}, "JUNGLE"),
+            ({"timeline": {"lane": "NONE", "role": "NONE"}}, None),
+        ],
+    )
+    def test_extracts_supported_position_fields(self, row, expected):
+        assert lcu_module._history_position(row) == expected
 
 
 class TestResultParsing:

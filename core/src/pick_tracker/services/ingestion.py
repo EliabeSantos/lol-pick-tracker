@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import logging
 
-from sqlalchemy import select
+from pydantic import ValidationError
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from pick_tracker.database.models import (
@@ -42,6 +43,9 @@ from pick_tracker.domain.rules import REMAKE_MAX_DURATION_SECONDS
 
 __all__ = [
     "EventIngestor",
+    "backfill_stored_draft_pick_positions",
+    "matches_missing_review_game_ids",
+    "matches_needing_recovery_game_ids",
     "purge_abandoned_lcu_matches",
     "purge_remake_matches",
     "sanitize_legacy_swaps",
@@ -92,6 +96,142 @@ def purge_abandoned_lcu_matches(
     if matches:
         session.flush()
     return len(matches)
+
+
+def matches_missing_review_game_ids(session: Session, *, limit: int = 20) -> list[str]:
+    """LCU game IDs of finished tracked matches still lacking a review.
+
+    Lets the collector retroactively recover scoreboards from the local
+    League history after an update/restart, instead of leaving old rows with
+    a result but no post-game statistics.
+    """
+    rows = session.scalars(
+        select(Match.riot_match_id)
+        .where(
+            Match.riot_match_id.like("LCU-%"),
+            ~Match.review.has(),
+            or_(
+                Match.ended_at.is_not(None),
+                Match.player_win.is_not(None),
+                Match.duration_seconds.is_not(None),
+            ),
+        )
+        .order_by(Match.started_at.desc().nullslast(), Match.id.desc())
+        .limit(limit)
+    ).all()
+    game_ids: list[str] = []
+    for riot_match_id in rows:
+        game_id = riot_match_id[4:].strip()
+        if game_id and game_id not in game_ids:
+            game_ids.append(game_id)
+    return game_ids
+
+
+def _review_participants_incomplete(participants: object) -> bool:
+    """Whether a stored scoreboard only holds a partial (e.g. local-only) team."""
+    if not isinstance(participants, list):
+        return True
+    rows = [row for row in participants if isinstance(row, dict)]
+    if len(rows) < 2:
+        return True
+    team_ids = {row.get("team_id") for row in rows if row.get("team_id") is not None}
+    return len(team_ids) < 2
+
+
+def matches_needing_recovery_game_ids(session: Session, *, limit: int = 20) -> list[str]:
+    """Finished LCU matches missing a review or carrying a partial scoreboard.
+
+    The match-history list endpoint can expose only the local participant;
+    matches recovered from such an entry used to be stored as a completed
+    review with a single player (and therefore no final positions for the
+    other draft picks). They are queued again so the single-game endpoint
+    can replace the snapshot with the complete scoreboard.
+    """
+    stmt = (
+        select(Match.riot_match_id, MatchReviewSnapshot.participants)
+        .outerjoin(MatchReviewSnapshot, MatchReviewSnapshot.match_id == Match.id)
+        .where(
+            Match.riot_match_id.like("LCU-%"),
+            or_(
+                Match.ended_at.is_not(None),
+                Match.player_win.is_not(None),
+                Match.duration_seconds.is_not(None),
+                MatchReviewSnapshot.match_id.is_not(None),
+            ),
+        )
+        .order_by(Match.started_at.desc().nullslast(), Match.id.desc())
+    )
+    game_ids: list[str] = []
+    for riot_match_id, participants in session.execute(stmt):
+        if participants is not None and not _review_participants_incomplete(participants):
+            continue
+        game_id = riot_match_id[4:].strip()
+        if game_id and game_id not in game_ids:
+            game_ids.append(game_id)
+        if len(game_ids) >= limit:
+            break
+    return game_ids
+
+
+def _snapshot_review_participants(
+    snapshot: MatchReviewSnapshot | None,
+) -> list[ReviewParticipant]:
+    if snapshot is None or not isinstance(snapshot.participants, list):
+        return []
+    participants: list[ReviewParticipant] = []
+    for row in snapshot.participants:
+        if not isinstance(row, dict):
+            continue
+        try:
+            participants.append(ReviewParticipant.model_validate(row))
+        except ValidationError:
+            continue
+    return participants
+
+
+def _apply_draft_pick_positions(match: Match, participants: list[ReviewParticipant]) -> None:
+    """Attach post-game lane positions to the champions in draft order."""
+    user = next((row for row in participants if row.is_user), None)
+    if user is None or user.team_id is None:
+        return
+    enemy_team_ids = {
+        row.team_id
+        for row in participants
+        if row.team_id is not None and row.team_id != user.team_id
+    }
+    for pick in match.draft_picks:
+        team_ids = {user.team_id} if pick.team_side == "ally" else enemy_team_ids
+        participant = next(
+            (
+                row
+                for row in participants
+                if row.team_id in team_ids
+                and row.champion_id == pick.champion_id
+                and row.team_position
+            ),
+            None,
+        )
+        if participant is not None:
+            pick.final_position = normalize_position(participant.team_position)
+
+
+def backfill_stored_draft_pick_positions(session: Session) -> int:
+    """Fill stored draft-pick positions from already saved review snapshots."""
+    changed = 0
+    matches = session.scalars(select(Match).where(Match.draft_picks.any())).all()
+    for match in matches:
+        snapshot = match.review
+        if snapshot is None or not match.draft_picks:
+            continue
+        participants = _snapshot_review_participants(snapshot)
+        if not participants:
+            continue
+        before = {pick.id: pick.final_position for pick in match.draft_picks}
+        _apply_draft_pick_positions(match, participants)
+        changed += sum(1 for pick in match.draft_picks if pick.final_position != before[pick.id])
+    if changed:
+        session.flush()
+    return changed
 
 
 def _positive_champion(value: object) -> int | None:
@@ -286,6 +426,10 @@ class EventIngestor:
             pick.cell_id = selection.cell_id
             pick.champion_id = selection.champion_id
             pick.position_at_pick = normalize_position(selection.position_at_pick)
+        if match.review is not None:
+            participants = _snapshot_review_participants(match.review)
+            if participants:
+                _apply_draft_pick_positions(match, participants)
 
     def _match_reviewed(self, event: MatchReviewRecorded) -> None:
         match = self._get_or_create_match(event.riot_match_id)
@@ -324,7 +468,7 @@ class EventIngestor:
         snapshot.participants = [row.model_dump(mode="json") for row in event.participants]
         snapshot.teams = [row.model_dump(mode="json") for row in event.teams]
         self._backfill_swap_champions(match, event.participants, snapshot.user_champion_id)
-        self._backfill_draft_pick_positions(match, event.participants)
+        _apply_draft_pick_positions(match, event.participants)
 
         for participant in event.participants:
             existing = next(
@@ -348,35 +492,6 @@ class EventIngestor:
                 )
             else:
                 existing.win = participant.win
-
-    def _backfill_draft_pick_positions(
-        self,
-        match: Match,
-        participants: list[ReviewParticipant],
-    ) -> None:
-        """Attach post-game lane positions to the champions in draft order."""
-        user = next((row for row in participants if row.is_user), None)
-        if user is None or user.team_id is None:
-            return
-        enemy_team_ids = {
-            row.team_id
-            for row in participants
-            if row.team_id is not None and row.team_id != user.team_id
-        }
-        for pick in match.draft_picks:
-            team_ids = {user.team_id} if pick.team_side == "ally" else enemy_team_ids
-            participant = next(
-                (
-                    row
-                    for row in participants
-                    if row.team_id in team_ids
-                    and row.champion_id == pick.champion_id
-                    and row.team_position
-                ),
-                None,
-            )
-            if participant is not None:
-                pick.final_position = normalize_position(participant.team_position)
 
     def _backfill_swap_champions(
         self,

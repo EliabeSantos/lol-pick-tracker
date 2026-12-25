@@ -3,6 +3,7 @@
 from pick_tracker.services.core import Core
 from pick_tracker.services.dto import (
     AppSettings,
+    DraftStats,
     LcuStatus,
     MatchPage,
     MatchSummary,
@@ -16,6 +17,7 @@ from pick_tracker.services.dto import (
 __all__ = [
     "AppSettings",
     "Core",
+    "DraftStats",
     "LcuStatus",
     "MatchPage",
     "MatchSummary",

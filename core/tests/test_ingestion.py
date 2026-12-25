@@ -26,6 +26,9 @@ from pick_tracker.domain.events import (
 )
 from pick_tracker.services.ingestion import (
     EventIngestor,
+    backfill_stored_draft_pick_positions,
+    matches_missing_review_game_ids,
+    matches_needing_recovery_game_ids,
     purge_abandoned_lcu_matches,
     purge_remake_matches,
     sanitize_legacy_swaps,
@@ -431,6 +434,137 @@ class TestEventIngestor:
         assert removed == 1
         assert [m.riot_match_id for m in session.query(Match).all()] == ["LCU-real"]
         assert session.query(SwapRequest).count() == 0
+
+    def test_matches_missing_review_game_ids_selects_finished_lcu_without_review(self, session):
+        reviewed = make_match(session, "LCU-100", player_win=True)
+        session.add(MatchReviewSnapshot(match_id=reviewed.id, participants=[], teams=[]))
+        make_match(session, "LCU-200", minutes_offset=-10, player_win=False)
+        make_match(session, "LCU-300", minutes_offset=5, player_win=None, duration_seconds=1800)
+        make_match(session, "LCU-400", player_win=None)  # unfinished, no result yet
+        make_match(session, "EUW1-500", player_win=True)
+        session.flush()
+
+        assert matches_missing_review_game_ids(session) == ["300", "200"]
+        assert matches_missing_review_game_ids(session, limit=1) == ["300"]
+
+    def test_matches_needing_recovery_includes_partial_review_snapshots(self, session):
+        complete = make_match(session, "LCU-100", player_win=True)
+        session.add(
+            MatchReviewSnapshot(
+                match_id=complete.id,
+                participants=[{"team_id": 100}, {"team_id": 200}],
+                teams=[],
+            )
+        )
+        partial = make_match(session, "LCU-150", minutes_offset=4, player_win=True)
+        session.add(
+            MatchReviewSnapshot(
+                match_id=partial.id,
+                participants=[{"team_id": 100}],
+                teams=[],
+            )
+        )
+        make_match(session, "LCU-200", minutes_offset=-10, player_win=False)
+        make_match(session, "LCU-400", player_win=None)  # unfinished, no result yet
+        make_match(session, "EUW1-500", player_win=True)
+        session.flush()
+
+        assert matches_needing_recovery_game_ids(session) == ["150", "200"]
+        assert matches_needing_recovery_game_ids(session, limit=1) == ["150"]
+
+    def test_backfill_stored_draft_pick_positions_from_review_snapshot(self, session):
+        match = make_match(session, "LCU-777", player_win=True)
+        session.add(
+            MatchReviewSnapshot(
+                match_id=match.id,
+                participants=[
+                    {
+                        "team_id": 200,
+                        "team_position": "SUPPORT",
+                        "champion_id": 43,
+                        "is_user": True,
+                    },
+                    {"team_id": 200, "team_position": "MID", "champion_id": 12},
+                    {"team_id": 100, "team_position": "SUPPORT", "champion_id": 40},
+                    {"team_id": 100, "team_position": "MID", "champion_id": 103},
+                ],
+                teams=[],
+            )
+        )
+        session.add_all(
+            [
+                MatchDraftPick(
+                    match_id=match.id,
+                    action_key="id:1",
+                    team_side="ally",
+                    phase_order=1,
+                    slot_in_phase=1,
+                    cell_id=0,
+                    champion_id=43,
+                    position_at_pick="SUPPORT",
+                    final_position=None,
+                ),
+                MatchDraftPick(
+                    match_id=match.id,
+                    action_key="id:2",
+                    team_side="enemy",
+                    phase_order=1,
+                    slot_in_phase=2,
+                    cell_id=5,
+                    champion_id=40,
+                    position_at_pick="TOP",
+                    final_position=None,
+                ),
+            ]
+        )
+        session.flush()
+
+        assert backfill_stored_draft_pick_positions(session) == 2
+        saved = session.query(MatchDraftPick).order_by(MatchDraftPick.phase_order).all()
+        assert [pick.final_position for pick in saved] == ["SUPPORT", "SUPPORT"]
+        assert backfill_stored_draft_pick_positions(session) == 0
+
+    def test_late_draft_picks_use_existing_review_positions(self, session):
+        match = make_match(session, "LCU-888", player_win=True)
+        session.add(
+            MatchReviewSnapshot(
+                match_id=match.id,
+                participants=[
+                    {
+                        "team_id": 200,
+                        "team_position": "SUPPORT",
+                        "champion_id": 43,
+                        "is_user": True,
+                    },
+                    {"team_id": 200, "team_position": "MID", "champion_id": 12},
+                    {"team_id": 100, "team_position": "SUPPORT", "champion_id": 40},
+                    {"team_id": 100, "team_position": "MID", "champion_id": 103},
+                ],
+                teams=[],
+            )
+        )
+        session.flush()
+
+        EventIngestor(session).handle(
+            DraftPicksRecorded(
+                type="draft.picks_recorded",
+                riot_match_id="LCU-888",
+                picks=[
+                    DraftPickSelection(
+                        action_key="id:1",
+                        team_side="ally",
+                        phase_order=1,
+                        slot_in_phase=1,
+                        cell_id=0,
+                        champion_id=43,
+                        position_at_pick="utility",
+                    )
+                ],
+            )
+        )
+        session.flush()
+
+        assert session.query(MatchDraftPick).one().final_position == "SUPPORT"
 
     def test_unknown_fields_stay_null(self, session):
         EventIngestor(session).handle(

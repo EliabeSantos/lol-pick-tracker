@@ -3,7 +3,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from './App'
 import { coreRequest } from './services/coreClient'
-import type { AppSettings, MatchPage, OverviewStats, PositionStats, SwapStats } from './types/core'
+import type { AppSettings, DraftStats, MatchPage, OverviewStats, PositionStats, SwapStats } from './types/core'
 
 vi.mock('./services/coreClient', () => ({
   coreRequest: vi.fn(),
@@ -59,6 +59,18 @@ const EMPTY_SWAPS: SwapStats = {
   win_rate_without_requests: 0,
 }
 
+const EMPTY_DRAFT: DraftStats = {
+  position_win_rates: [],
+  pick_order_stats: [],
+  timing_overall: {
+    before: { games: 0, wins: 0, win_rate: 0 },
+    same_phase: { games: 0, wins: 0, win_rate: 0 },
+    after: { games: 0, wins: 0, win_rate: 0 },
+  },
+  timing_by_position: [],
+  champion_win_rates: [],
+}
+
 const SETTINGS: AppSettings = {
   app_version: '0.1.0',
   data_dir: '/data',
@@ -81,6 +93,8 @@ function routeCoreRequests(): void {
         return Promise.resolve(EMPTY_SWAPS)
       case 'stats.positions':
         return Promise.resolve({ items: [] } satisfies PositionStats)
+      case 'stats.draft':
+        return Promise.resolve(EMPTY_DRAFT)
       case 'settings.get':
       case 'settings.update':
         return Promise.resolve(SETTINGS)
@@ -101,7 +115,7 @@ describe('App', () => {
     const labels = within(nav)
       .getAllByRole('button')
       .map((button) => button.textContent)
-    expect(labels).toEqual(['Overview', 'Match History', 'Swap Statistics', 'Settings'])
+    expect(labels).toEqual(['Overview', 'Match History', 'Statistics', 'Settings'])
   })
 
   it('opens on the overview page fed by the core', async () => {
@@ -120,11 +134,11 @@ describe('App', () => {
     expect(mockedRequest).toHaveBeenCalledWith('matches.list', expect.anything())
   })
 
-  it('navigates to swap statistics', async () => {
+  it('navigates to statistics', async () => {
     const user = userEvent.setup()
     render(<App />)
 
-    await user.click(screen.getByRole('button', { name: 'Swap Statistics' }))
+    await user.click(screen.getByRole('button', { name: 'Statistics' }))
     expect(await screen.findByText('Total requests')).toBeInTheDocument()
   })
 

@@ -16,8 +16,9 @@ what happens to your win rate afterwards.
 * **Overview** — matches tracked, swap requests, accepted/rejected counts,
   win rate with vs. without accepted swaps (all computed from the database).
 * **Match History** — filterable, paginated table with an empty state.
-* **Swap Statistics** — accepted vs. rejected, win-rate comparison,
-  position-based breakdown.
+* **Statistics** — swap acceptance/win rates, win rate by final lane and
+  champion, pick-order breakdown, and pick timing before/same phase/after
+  the enemy in the same final lane.
 * **Settings** — app version, League client detection (lockfile probe),
   data storage location, basic configuration.
 * **Two-process architecture** — Tauri (Rust) shell owns the window and spawns

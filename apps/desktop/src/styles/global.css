@@ -236,6 +236,31 @@ body {
   color: var(--text-faint);
 }
 
+.panel__subtitle {
+  margin: 6px 0 12px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.timing-table {
+  margin-top: 16px;
+}
+
+.timing-cell {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.timing-cell small {
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
 /* ---------- stat cards --------------------------------------------------- */
 
 .stat-card {

@@ -149,6 +149,51 @@ export interface PositionStats {
   items: PositionStat[]
 }
 
+export interface PositionWinRateStat {
+  position: string
+  games: number
+  wins: number
+  win_rate: number
+}
+
+export interface PickOrderStat {
+  pick_order: number
+  games: number
+  wins: number
+  win_rate: number
+}
+
+export interface TimingBreakdown {
+  games: number
+  wins: number
+  win_rate: number
+}
+
+export interface PickTimingStats {
+  before: TimingBreakdown
+  same_phase: TimingBreakdown
+  after: TimingBreakdown
+}
+
+export interface PositionPickTimingStat extends PickTimingStats {
+  position: string
+}
+
+export interface ChampionWinRateStat {
+  champion_id: number
+  games: number
+  wins: number
+  win_rate: number
+}
+
+export interface DraftStats {
+  position_win_rates: PositionWinRateStat[]
+  pick_order_stats: PickOrderStat[]
+  timing_overall: PickTimingStats
+  timing_by_position: PositionPickTimingStat[]
+  champion_win_rates: ChampionWinRateStat[]
+}
+
 export interface MatchSummary {
   match_id: number
   riot_match_id: string

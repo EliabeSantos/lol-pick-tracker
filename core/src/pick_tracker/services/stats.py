@@ -13,14 +13,38 @@ payload valid and the UI showing zeros instead of errors.
 
 from __future__ import annotations
 
+from collections import defaultdict
+
 from sqlalchemy import case, exists, func, select
 from sqlalchemy.orm import Session
 
-from pick_tracker.database.models import Match, MatchReviewSnapshot, SwapRequest, SwapRequestReview
-from pick_tracker.services.dto import OverviewStats, PositionStat, PositionStats, SwapStats
+from pick_tracker.database.models import (
+    Match,
+    MatchDraftPick,
+    MatchReviewSnapshot,
+    SwapRequest,
+    SwapRequestReview,
+)
+from pick_tracker.domain.positions import normalize_position
+from pick_tracker.services.dto import (
+    ChampionWinRateStat,
+    DraftStats,
+    OverviewStats,
+    PickOrderStat,
+    PickTimingStats,
+    PositionPickTimingStat,
+    PositionStat,
+    PositionStats,
+    PositionWinRateStat,
+    SwapStats,
+    TimingBreakdown,
+)
 from pick_tracker.services.matches import MatchService
 
 __all__ = ["StatsService", "rate"]
+
+_DRAFT_POSITIONS = ("TOP", "JUNGLE", "MID", "BOTTOM", "SUPPORT")
+_TIMING_KEYS = ("before", "same_phase", "after")
 
 #: Subquery: the match has at least one accepted swap request.
 _HAS_ACCEPTED = exists().where(SwapRequest.match_id == Match.id, SwapRequest.accepted.is_(True))
@@ -40,6 +64,73 @@ def rate(numerator: int, denominator: int) -> float:
 def _count(session: Session, *conditions: object) -> int:
     stmt = select(func.count()).select_from(Match).where(*conditions)
     return int(session.scalar(stmt) or 0)
+
+
+def _canonical_position(value: object) -> str | None:
+    position = normalize_position(value)
+    return position if position in _DRAFT_POSITIONS else None
+
+
+def _positive_id(value: object) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        return None
+    return value
+
+
+def _timing_breakdown(games: int, wins: int) -> TimingBreakdown:
+    return TimingBreakdown(games=games, wins=wins, win_rate=rate(wins, games))
+
+
+def _timing_stats(counts: dict[str, list[int]]) -> PickTimingStats:
+    return PickTimingStats(
+        before=_timing_breakdown(*counts["before"]),
+        same_phase=_timing_breakdown(*counts["same_phase"]),
+        after=_timing_breakdown(*counts["after"]),
+    )
+
+
+def _user_identity_from_snapshot(
+    snapshot: MatchReviewSnapshot | None,
+) -> tuple[str | None, int | None]:
+    if snapshot is None:
+        return None, None
+    participants = snapshot.participants if isinstance(snapshot.participants, list) else []
+    user_row = next(
+        (row for row in participants if isinstance(row, dict) and row.get("is_user") is True),
+        None,
+    )
+    position = _canonical_position(snapshot.user_position)
+    if position is None and user_row is not None:
+        position = _canonical_position(user_row.get("team_position"))
+    champion_id = _positive_id(snapshot.user_champion_id)
+    if champion_id is None and user_row is not None:
+        champion_id = _positive_id(user_row.get("champion_id"))
+    return position, champion_id
+
+
+def _find_user_pick(
+    ally_picks: list[MatchDraftPick],
+    *,
+    champion_id: int | None,
+    position: str | None,
+) -> MatchDraftPick | None:
+    if champion_id is not None:
+        by_champion = [pick for pick in ally_picks if pick.champion_id == champion_id]
+        if len(by_champion) == 1:
+            return by_champion[0]
+        if len(by_champion) > 1 and position is not None:
+            by_position = [
+                pick for pick in by_champion if _canonical_position(pick.final_position) == position
+            ]
+            if len(by_position) == 1:
+                return by_position[0]
+    if position is not None:
+        by_position = [
+            pick for pick in ally_picks if _canonical_position(pick.final_position) == position
+        ]
+        if len(by_position) == 1:
+            return by_position[0]
+    return None
 
 
 class StatsService:
@@ -267,3 +358,166 @@ class StatsService:
             )
         items.sort(key=lambda item: (-item.requests, item.position or ""))
         return PositionStats(items=items)
+
+    # -- draft statistics ---------------------------------------------------
+    def draft_stats(self) -> DraftStats:
+        """Win rates by final lane, pick order, counterpart timing and champion.
+
+        Only matches with a known result (`player_win`) and the necessary
+        post-game/scoreboard data are counted. Absent data is omitted from the
+        denominator instead of being treated as a loss.
+        """
+        session = self._session
+        position_totals: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+        champion_totals: dict[int, list[int]] = defaultdict(lambda: [0, 0])
+
+        snapshot_rows = session.execute(
+            select(
+                MatchReviewSnapshot.user_position,
+                MatchReviewSnapshot.user_champion_id,
+                MatchReviewSnapshot.participants,
+                Match.player_win,
+            )
+            .join(Match, Match.id == MatchReviewSnapshot.match_id)
+            .where(Match.player_win.is_not(None))
+        ).all()
+        for raw_position, raw_champion, participants, player_win in snapshot_rows:
+            win = bool(player_win)
+            user_row = None
+            if isinstance(participants, list):
+                user_row = next(
+                    (
+                        row
+                        for row in participants
+                        if isinstance(row, dict) and row.get("is_user") is True
+                    ),
+                    None,
+                )
+            position = _canonical_position(raw_position)
+            if position is None and user_row is not None:
+                position = _canonical_position(user_row.get("team_position"))
+            champion_id = _positive_id(raw_champion)
+            if champion_id is None and user_row is not None:
+                champion_id = _positive_id(user_row.get("champion_id"))
+            if position is not None:
+                position_totals[position][0] += 1
+                position_totals[position][1] += int(win)
+            if champion_id is not None:
+                champion_totals[champion_id][0] += 1
+                champion_totals[champion_id][1] += int(win)
+
+        pick_order_totals: dict[int, list[int]] = defaultdict(lambda: [0, 0])
+        timing_totals: dict[str, dict[str, list[int]]] = {
+            position: {key: [0, 0] for key in _TIMING_KEYS} for position in _DRAFT_POSITIONS
+        }
+        timing_overall: dict[str, list[int]] = {key: [0, 0] for key in _TIMING_KEYS}
+
+        matches = session.scalars(
+            select(Match).where(
+                Match.player_win.is_not(None),
+                Match.draft_picks.any(),
+            )
+        ).all()
+        for match in matches:
+            win = bool(match.player_win)
+            snapshot_position, snapshot_champion = _user_identity_from_snapshot(match.review)
+            picks = list(match.draft_picks)
+            ally_picks = [pick for pick in picks if pick.team_side == "ally"]
+            user_pick = _find_user_pick(
+                ally_picks,
+                champion_id=snapshot_champion,
+                position=snapshot_position,
+            )
+            if user_pick is None:
+                continue
+
+            tied_ally = any(
+                pick.id != user_pick.id and pick.phase_order == user_pick.phase_order
+                for pick in ally_picks
+            )
+            if not tied_ally:
+                pick_order = 1 + sum(
+                    1 for pick in ally_picks if pick.phase_order < user_pick.phase_order
+                )
+                pick_order_totals[pick_order][0] += 1
+                pick_order_totals[pick_order][1] += int(win)
+
+            pick_position = _canonical_position(user_pick.final_position)
+            position = snapshot_position or pick_position
+            if position is None:
+                continue
+            if (
+                snapshot_position is not None
+                and pick_position is not None
+                and snapshot_position != pick_position
+            ):
+                continue
+            enemy_picks = [
+                pick
+                for pick in picks
+                if pick.team_side == "enemy"
+                and _canonical_position(pick.final_position) == position
+            ]
+            if len(enemy_picks) != 1:
+                continue
+            enemy_pick = enemy_picks[0]
+            if user_pick.phase_order < enemy_pick.phase_order:
+                comparison = "before"
+            elif user_pick.phase_order > enemy_pick.phase_order:
+                comparison = "after"
+            else:
+                comparison = "same_phase"
+            for bucket in (timing_totals[position][comparison], timing_overall[comparison]):
+                bucket[0] += 1
+                bucket[1] += int(win)
+
+        position_order = {position: index for index, position in enumerate(_DRAFT_POSITIONS)}
+        position_win_rates = [
+            PositionWinRateStat(
+                position=position,
+                games=games,
+                wins=wins,
+                win_rate=rate(wins, games),
+            )
+            for position, (games, wins) in sorted(
+                position_totals.items(), key=lambda item: position_order[item[0]]
+            )
+            if games > 0
+        ]
+        pick_order_stats = [
+            PickOrderStat(
+                pick_order=pick_order,
+                games=games,
+                wins=wins,
+                win_rate=rate(wins, games),
+            )
+            for pick_order, (games, wins) in sorted(pick_order_totals.items())
+            if games > 0
+        ]
+        timing_by_position = [
+            PositionPickTimingStat(
+                position=position,
+                **_timing_stats(timing_totals[position]).model_dump(),
+            )
+            for position in _DRAFT_POSITIONS
+            if sum(timing_totals[position][key][0] for key in _TIMING_KEYS) > 0
+        ]
+        champion_win_rates = [
+            ChampionWinRateStat(
+                champion_id=champion_id,
+                games=games,
+                wins=wins,
+                win_rate=rate(wins, games),
+            )
+            for champion_id, (games, wins) in sorted(
+                champion_totals.items(), key=lambda item: (-item[1][0], item[0])
+            )
+            if games > 0
+        ]
+        return DraftStats(
+            position_win_rates=position_win_rates,
+            pick_order_stats=pick_order_stats,
+            timing_overall=_timing_stats(timing_overall),
+            timing_by_position=timing_by_position,
+            champion_win_rates=champion_win_rates,
+        )

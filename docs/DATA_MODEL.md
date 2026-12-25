@@ -141,6 +141,19 @@ Win rate = `player_win = TRUE` ÷ (`player_win IS NOT NULL`) within the group.
 Matches with unknown results are excluded from the denominator (never counted
 as losses). Empty groups return `0.0`, not `NaN`.
 
+### Draft statistics (`stats.draft`)
+
+Derived from stored review snapshots and `match_draft_picks`; matches whose
+result is unknown or whose required data is absent are left out of the
+denominator:
+
+| Metric | Source |
+| --- | --- |
+| win rate by final lane | `match_review_snapshots.user_position` |
+| win rate by champion | `match_review_snapshots.user_champion_id` |
+| win rate by pick order | the user's pick matched by champion/final lane; ordinal among own-team picks. Picks sharing a phase are simultaneous and excluded from exact order |
+| pick timing vs enemy same lane | user's pick `phase_order` compared with the enemy pick ending in the same `final_position`: `before`, `same_phase` or `after` |
+
 ## Initialisation & migration strategy
 
 * **v0 initialisation**: `pick_tracker.database.init_database(engine)` runs

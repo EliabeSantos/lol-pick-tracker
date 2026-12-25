@@ -18,6 +18,7 @@ from pick_tracker.integrations.lcu import (
 from pick_tracker.ipc.payloads import MatchesListPayload, SettingsUpdatePayload
 from pick_tracker.services.dto import (
     AppSettings,
+    DraftStats,
     LcuStatus,
     MatchPage,
     MatchReview,
@@ -28,6 +29,8 @@ from pick_tracker.services.dto import (
 )
 from pick_tracker.services.ingestion import (
     EventIngestor,
+    backfill_stored_draft_pick_positions,
+    matches_needing_recovery_game_ids,
     purge_abandoned_lcu_matches,
     purge_remake_matches,
     sanitize_legacy_swaps,
@@ -62,6 +65,7 @@ class Core:
                 session, preserve_riot_match_id=preserve_riot_match_id
             )
             sanitized_swaps = sanitize_legacy_swaps(session)
+            backfilled_picks = backfill_stored_draft_pick_positions(session)
         if purged_remakes:
             logger.info("removed legacy remake matches", extra={"count": purged_remakes})
         if purged_abandoned:
@@ -70,10 +74,15 @@ class Core:
             )
         if sanitized_swaps:
             logger.info("sanitized legacy swap records", extra={"count": sanitized_swaps})
+        if backfilled_picks:
+            logger.info("backfilled stored draft-pick positions", extra={"count": backfilled_picks})
 
         self._settings_store = SettingsStore(self.config.settings_path)
         self._settings = self._settings_store.load()
-        self.collector: Collector = create_collector(self._settings.get("collector", "none"))
+        self.collector: Collector = create_collector(
+            self._settings.get("collector", "none"),
+            recovery_game_ids=self._pending_review_game_ids(),
+        )
         self.collector.start(self._on_collector_event)
         logger.info(
             "core ready",
@@ -118,6 +127,10 @@ class Core:
         with session_scope(self.engine) as session:
             return StatsService(session).position_stats()
 
+    def draft_stats(self) -> DraftStats:
+        with session_scope(self.engine) as session:
+            return StatsService(session).draft_stats()
+
     # -- match history ------------------------------------------------------
     def list_matches(self, params: MatchesListPayload) -> MatchPage:
         with session_scope(self.engine) as session:
@@ -149,7 +162,10 @@ class Core:
         self._settings_store.save(self._settings)
         if collector_changed:
             self.collector.stop()
-            self.collector = create_collector(self._settings["collector"])
+            self.collector = create_collector(
+                self._settings["collector"],
+                recovery_game_ids=self._pending_review_game_ids(),
+            )
             self.collector.start(self._on_collector_event)
             logger.info("collector changed", extra={"collector": self._settings["collector"]})
         return self.get_settings()
@@ -169,6 +185,11 @@ class Core:
             )
 
     # -- internals ----------------------------------------------------------
+    def _pending_review_game_ids(self) -> list[str]:
+        """Finished LCU matches still missing a complete post-game review."""
+        with session_scope(self.engine) as session:
+            return matches_needing_recovery_game_ids(session)
+
     @property
     def _user_puuid(self) -> str | None:
         value = self._settings.get("user_puuid")

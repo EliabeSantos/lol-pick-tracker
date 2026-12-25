@@ -77,6 +77,7 @@ Rules:
 | `stats.overview` | — | `OverviewStats` |
 | `stats.swaps` | — | `SwapStats` |
 | `stats.positions` | — | `PositionStats` |
+| `stats.draft` | — | `DraftStats` |
 | `matches.list` | filters + pagination | `MatchPage` |
 | `settings.get` | — | `AppSettings` |
 | `settings.update` | partial settings | `AppSettings` |

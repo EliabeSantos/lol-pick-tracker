@@ -31,6 +31,7 @@ def build_dispatcher(core: Core) -> Dispatcher:
     register("stats.overview", EmptyPayload, lambda _params: core.overview())
     register("stats.swaps", EmptyPayload, lambda _params: core.swap_stats())
     register("stats.positions", EmptyPayload, lambda _params: core.position_stats())
+    register("stats.draft", EmptyPayload, lambda _params: core.draft_stats())
     register("matches.list", MatchesListPayload, core.list_matches)
     register(
         "matches.review",

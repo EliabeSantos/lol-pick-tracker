@@ -115,6 +115,7 @@ class TestQueriesThroughCore:
     def test_stats_endpoints_return_models(self, core):
         assert core.swap_stats().total_requests == 0
         assert core.position_stats().items == []
+        assert core.draft_stats().position_win_rates == []
 
 
 class TestSettingsStore:
