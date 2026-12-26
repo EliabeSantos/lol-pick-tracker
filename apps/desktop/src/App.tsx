@@ -1,4 +1,7 @@
 import { useState, useEffect } from 'react'
+import { isTauri } from '@tauri-apps/api/core'
+import { relaunch } from '@tauri-apps/plugin-process'
+import { check, type Update } from '@tauri-apps/plugin-updater'
 import Sidebar, { type PageId } from './components/Sidebar'
 import { t, type TranslationKey } from './i18n'
 import MatchHistoryPage from './pages/MatchHistoryPage'
@@ -15,31 +18,41 @@ const PAGE_TITLE_KEYS: Record<PageId, TranslationKey> = {
 
 export default function App() {
   const [page, setPage] = useState<PageId>('overview')
-  const [updateAvailable, setUpdateAvailable] = useState(false)
   const [checkingUpdate, setCheckingUpdate] = useState(false)
+  const [installingUpdate, setInstallingUpdate] = useState(false)
+  const [update, setUpdate] = useState<Update | null>(null)
 
   useEffect(() => {
+    if (!isTauri()) return
+    let cancelled = false
     const checkForUpdates = async () => {
       setCheckingUpdate(true)
       try {
-        // Check if updater feature is available in this Tauri build
-        if (!window.__TAURI__?.updater) {
-          console.warn('Updater feature not enabled in this Tauri build')
-          setCheckingUpdate(false)
-          return
-        }
-        const result = await window.__TAURI__.updater.checkForUpdates()
-        if (result) {
-          setUpdateAvailable(result.updateAvailable)
-        }
+        const result = await check()
+        if (!cancelled) setUpdate(result)
       } catch (error) {
-        console.error('Error checking for updates:', error)
+        console.warn('Could not check for app updates:', error)
       } finally {
-        setCheckingUpdate(false)
+        if (!cancelled) setCheckingUpdate(false)
       }
     }
     checkForUpdates()
+    return () => {
+      cancelled = true
+    }
   }, [])
+
+  const installUpdate = async () => {
+    if (!update) return
+    setInstallingUpdate(true)
+    try {
+      await update.downloadAndInstall()
+      await relaunch()
+    } catch (error) {
+      console.error('Could not install app update:', error)
+      setInstallingUpdate(false)
+    }
+  }
 
   return (
     <div className="app-shell">
@@ -54,18 +67,14 @@ export default function App() {
           {page === 'history' ? <MatchHistoryPage /> : null}
           {page === 'swaps' ? <SwapStatsPage /> : null}
           {page === 'settings' ? <SettingsPage /> : null}
-          {checkingUpdate && <p>Checking for updates…</p>}
-          {updateAvailable && !checkingUpdate && (
-            <p style={{ marginTop: '1rem' }}>
-              Atualização disponível!{' '}
-              <a
-                href="#"
-                onClick={() => window.__TAURI__.updater.downloadUpdate()}
-                style={{ color: 'var(--primary)', textDecoration: 'underline' }}
-              >
-                Clique aqui para atualizar
-              </a>
-            </p>
+          {checkingUpdate && <p className="updater-banner" role="status">{t('update.checking')}</p>}
+          {update && !checkingUpdate && (
+            <section className="updater-banner" aria-label={t('update.available', { version: update.version })}>
+              <span>{t('update.available', { version: update.version })}</span>
+              <button className="button button--primary" type="button" disabled={installingUpdate} onClick={installUpdate}>
+                {installingUpdate ? t('update.installing') : t('update.install')}
+              </button>
+            </section>
           )}
         </div>
       </main>

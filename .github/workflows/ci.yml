@@ -172,9 +172,21 @@ jobs:
       - name: Build the Python core sidecar (PyInstaller)
         run: npm run core:build
 
+      - name: Verify updater signing secret is configured
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
+            throw "Add the TAURI_SIGNING_PRIVATE_KEY repository secret before building signed updater releases"
+          }
+
       - name: Build installers (Tauri bundler)
         run: npx tauri build
         working-directory: apps/desktop
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
       # Portable build: the app exe plus the core sidecar in one folder.
       # They must sit in the same directory - that is where the shell looks
@@ -203,6 +215,8 @@ jobs:
           if (-not $nsis) { throw "NSIS setup executable was not produced" }
           if (-not $msi) { throw "MSI installer was not produced" }
           if (-not (Test-Path $portable)) { throw "Portable Windows archive was not produced" }
+          $nsisUpdate = Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/nsis" -Filter *.nsis.zip.sig -File
+          if (-not $nsisUpdate) { throw "Signed NSIS updater artifact was not produced" }
           $nsis, $msi | Select-Object Name, Length | Format-Table
           Get-Item $portable | Select-Object Name, Length | Format-Table
 
@@ -228,6 +242,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PUSH_REF: ${{ github.ref }}
           PUSH_TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
           RUN_NUMBER: ${{ github.run_number }}
           COMMIT_SHA: ${{ github.sha }}
         run: |
@@ -243,10 +258,40 @@ jobs:
 
           $assets = @(
             Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/nsis" -Filter *.exe -File | ForEach-Object FullName
+            Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/nsis" -Filter *.nsis.zip -File | ForEach-Object FullName
+            Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/nsis" -Filter *.nsis.zip.sig -File | ForEach-Object FullName
             Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/msi" -Filter *.msi -File | ForEach-Object FullName
+            Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/msi" -Filter *.msi.zip -File | ForEach-Object FullName
+            Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/msi" -Filter *.msi.zip.sig -File | ForEach-Object FullName
             (Resolve-Path "lol-pick-tracker-portable-win64.zip").Path
           )
-          if ($assets.Count -lt 3) { throw "Expected NSIS, MSI and portable Windows release assets" }
+          if ($assets.Count -lt 7) { throw "Expected signed NSIS/MSI updater bundles and portable Windows release assets" }
+
+          if (-not $isBranchBuild) {
+            $config = Get-Content "apps/desktop/src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json
+            $expectedTag = "v$($config.version)"
+            if ($releaseTag -ne $expectedTag) {
+              throw "Stable release tag $releaseTag must match app version $expectedTag"
+            }
+            $nsisBundle = Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/nsis" -Filter *.nsis.zip -File | Select-Object -First 1
+            $signaturePath = "$($nsisBundle.FullName).sig"
+            if (-not $nsisBundle -or -not (Test-Path $signaturePath)) {
+              throw "Signed NSIS updater bundle and signature are required"
+            }
+            $manifest = @{
+              version = $config.version
+              notes = "See the release notes for $releaseTag."
+              platforms = @{
+                "windows-x86_64" = @{
+                  signature = (Get-Content -LiteralPath $signaturePath -Raw).Trim()
+                  url = "https://github.com/$($env:REPOSITORY)/releases/download/$releaseTag/$($nsisBundle.Name)"
+                }
+              }
+            } | ConvertTo-Json -Depth 5
+            $manifestPath = Join-Path $PWD "latest.json"
+            Set-Content -LiteralPath $manifestPath -Value $manifest -Encoding utf8
+            $assets += (Resolve-Path $manifestPath).Path
+          }
 
           gh release view $releaseTag *> $null
           if ($LASTEXITCODE -eq 0) {

@@ -277,6 +277,10 @@ const english = {
   'collector.reviewRecovered': 'Review recovered from League match history',
   'collector.resultRecovered': 'Result recovered from League match history',
   'error.title': 'Something went wrong',
+  'update.checking': 'Checking for updates…',
+  'update.available': 'Version {version} is ready to install.',
+  'update.install': 'Install update',
+  'update.installing': 'Installing update…',
 } as const
 
 export type TranslationKey = keyof typeof english
@@ -559,6 +563,10 @@ const portugueseBrazil: EnglishMessages = {
   'collector.reviewRecovered': 'Análise recuperada do histórico do League',
   'collector.resultRecovered': 'Resultado recuperado do histórico do League',
   'error.title': 'Algo deu errado',
+  'update.checking': 'Verificando atualizações…',
+  'update.available': 'A versão {version} está pronta para instalar.',
+  'update.install': 'Instalar atualização',
+  'update.installing': 'Instalando atualização…',
 }
 
 const browserLanguages = typeof navigator === 'undefined'

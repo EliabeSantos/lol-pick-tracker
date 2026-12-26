@@ -94,6 +94,8 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
 
 fn main() {
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             app.manage(CoreHandle::spawn());
             build_tray(app)?;

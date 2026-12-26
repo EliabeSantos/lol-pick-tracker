@@ -667,6 +667,19 @@ input[type='search']:focus {
   background: transparent;
 }
 
+.updater-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--accent-strong);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
 /* ---------- infinite scroll ---------------------------------------------- */
 
 .history-footer {
