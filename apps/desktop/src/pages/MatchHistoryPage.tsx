@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useCoreQuery } from '../hooks/useCoreQuery'
-import type { MatchPage, MatchReview, MatchReviewDraftPick } from '../types/core'
-import { formatDate, formatPosition, formatQueue, formatTeam, formatGameMode } from '../utils/format'
+import { useInfiniteCoreQuery } from '../hooks/useInfiniteCoreQuery'
+import type { MatchReview, MatchReviewDraftPick, MatchSummary } from '../types/core'
+import { formatDate, formatNumber, formatPosition, formatQueue, formatTeam, formatGameMode } from '../utils/format'
 import { useGameData } from '../services/gameData'
 import Badge, { badgeLabel, type BadgeVariant } from '../components/Badge'
 import ChampionLabel from '../components/ChampionLabel'
@@ -11,7 +12,6 @@ import ErrorState from '../components/ErrorState'
 import FilterBar, { DEFAULT_FILTERS, type HistoryFilters } from '../components/FilterBar'
 import ItemIcons from '../components/ItemIcons'
 import LoadingState from '../components/LoadingState'
-import Pagination from '../components/Pagination'
 import { t, type TranslationKey } from '../i18n'
 
 const PAGE_SIZE = 10
@@ -31,23 +31,46 @@ function resultBadgeVariant(win: boolean | null): BadgeVariant {
 
 export default function MatchHistoryPage() {
   const [filters, setFilters] = useState<HistoryFilters>(DEFAULT_FILTERS)
-  const [page, setPage] = useState(1)
   const [reviewId, setReviewId] = useState<number | null>(null)
+  const sentinelRef = useRef<HTMLDivElement>(null)
   useGameData() // queue names for the match list
 
-  const payload = {
-    page,
-    page_size: PAGE_SIZE,
-    swap_status: filters.swapStatus,
-    result: filters.result,
-    position: filters.position || null,
-  }
-  const { data, error, loading, reload } = useCoreQuery<MatchPage>('matches.list', payload)
+  const {
+    items,
+    total,
+    notice,
+    error,
+    loading,
+    loadingMore,
+    hasMore,
+    loadedPage,
+    loadMore,
+    retry,
+  } = useInfiniteCoreQuery<MatchSummary>(
+    'matches.list',
+    {
+      swap_status: filters.swapStatus,
+      result: filters.result,
+      position: filters.position || null,
+    },
+    PAGE_SIZE,
+  )
 
-  const handleFilters = (next: HistoryFilters) => {
-    setFilters(next)
-    setPage(1)
-  }
+  const canObserve = typeof IntersectionObserver !== 'undefined'
+
+  useEffect(() => {
+    if (!hasMore || loadingMore || error || items.length === 0) return
+    const target = sentinelRef.current
+    if (!target || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) loadMore()
+      },
+      { rootMargin: '240px 0px' },
+    )
+    observer.observe(target)
+    return () => observer.disconnect()
+  }, [hasMore, loadingMore, error, items.length, loadedPage, loadMore])
 
   const header = (
     <header className="page__header">
@@ -56,32 +79,32 @@ export default function MatchHistoryPage() {
     </header>
   )
 
-  if (error) {
+  if (error && items.length === 0) {
     return (
       <div className="page">
         {header}
-        <ErrorState message={error} onRetry={reload} />
+        <ErrorState message={error} onRetry={retry} />
       </div>
     )
   }
 
-  const empty = !data || (data.items.length === 0 && page === 1)
+  const endUnit = t(total === 1 ? 'common.match' : 'common.matches')
 
   return (
     <div className="page">
       {header}
 
-      <FilterBar value={filters} onChange={handleFilters} />
+      <FilterBar value={filters} onChange={setFilters} />
 
-      {data?.notice ? (
+      {notice ? (
         <p className="notice" role="status">
-          {data.notice}
+          {notice}
         </p>
       ) : null}
 
-      {loading && !data ? <LoadingState label={t('common.loadingMatches')} /> : null}
+      {loading && items.length === 0 ? <LoadingState label={t('common.loadingMatches')} /> : null}
 
-      {data && data.items.length > 0 ? (
+      {items.length > 0 ? (
         <div className="table-wrap">
           <table className="data-table">
             <thead>
@@ -97,7 +120,7 @@ export default function MatchHistoryPage() {
               </tr>
             </thead>
             <tbody>
-              {data.items.map((match) => (
+              {items.map((match) => (
                 <tr key={match.match_id}>
                   <td title={match.riot_match_id}>{formatQueue(match.queue_id)}</td>
                   <td>{formatDate(match.started_at)}</td>
@@ -124,27 +147,37 @@ export default function MatchHistoryPage() {
 
       {reviewId !== null ? <MatchReviewPanel matchId={reviewId} onClose={() => setReviewId(null)} /> : null}
 
-      {empty && !loading ? (
+      {!loading && !error && items.length === 0 ? (
         <EmptyState
           title={t('history.emptyTitle')}
           description={t('history.emptyDescription')}
         />
       ) : null}
 
-      {data && data.total > 0 && data.items.length === 0 && page > 1 ? (
-        <EmptyState
-          title={t('history.emptyPageTitle')}
-          description={t('history.emptyPageDescription')}
-        />
+      {items.length > 0 ? (
+        <div className="history-footer">
+          {hasMore || loadingMore || error ? (
+            <div ref={sentinelRef} className="history-sentinel" data-testid="history-sentinel">
+              {loadingMore ? <LoadingState label={t('common.loadingMoreMatches')} /> : null}
+              {error ? <ErrorState message={error} onRetry={retry} /> : null}
+              {!loadingMore && !error ? (
+                canObserve ? (
+                  <p className="history-sentinel__hint">{t('history.scrollForMore')}</p>
+                ) : (
+                  <button type="button" className="button" onClick={loadMore}>
+                    {t('history.loadMore')}
+                  </button>
+                )
+              ) : null}
+            </div>
+          ) : null}
+          {!hasMore && !loadingMore && !error ? (
+            <p className="history-end" role="status">
+              {t('history.endOfList', { total: formatNumber(total), unit: endUnit })}
+            </p>
+          ) : null}
+        </div>
       ) : null}
-
-      <Pagination
-        page={page}
-        pages={data?.pages ?? 0}
-        total={data?.total ?? 0}
-        disabled={loading}
-        onChange={setPage}
-      />
     </div>
   )
 }

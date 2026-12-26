@@ -667,20 +667,41 @@ input[type='search']:focus {
   background: transparent;
 }
 
-/* ---------- pagination --------------------------------------------------- */
+/* ---------- infinite scroll ---------------------------------------------- */
 
-.pagination {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+.history-footer {
   margin-top: 16px;
 }
 
-.pagination__info {
-  color: var(--text-dim);
-  font-size: 13px;
+.history-sentinel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 56px;
+  padding: 8px 4px;
+}
+
+.history-sentinel .loading-state {
+  padding: 12px 4px;
+}
+
+.history-sentinel .error-state {
+  width: 100%;
+}
+
+.history-sentinel__hint {
+  margin: 0;
+  color: var(--text-faint);
+  font-size: 12.5px;
+}
+
+.history-end {
+  margin: 0;
+  padding: 12px 4px;
+  color: var(--text-faint);
+  font-size: 12.5px;
   font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
 /* ---------- states ------------------------------------------------------- */

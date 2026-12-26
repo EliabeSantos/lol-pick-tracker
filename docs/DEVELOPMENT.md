@@ -127,7 +127,7 @@ Requires `python-xlib` and `pillow` in the venv.
 | IPC | pytest | message validation, dispatcher errors, full stdin→stdout loop, malformed input |
 | services | pytest | statistics (empty + seeded), match filters/pagination, settings persistence, ingestion idempotency |
 | Rust shell | `cargo test` | response decoding, message classification, **live Rust↔Python roundtrip** |
-| frontend | Vitest + Testing Library | dashboard empty states, real-number rendering, filters, pagination, settings save, error/retry, navigation |
+| frontend | Vitest + Testing Library | dashboard empty states, real-number rendering, filters, infinite scrolling, settings save, error/retry, navigation |
 
 Rule of thumb: statistics logic is tested against a **seeded database**; UI
 tests mock only the IPC boundary (`services/coreClient`), never the database.
