@@ -26,8 +26,10 @@ Pushes to `main` create prereleases for testing. Installed apps check the
 stable GitHub release manifest at `latest.json`; therefore an app update is
 published when a stable tag is pushed. The tag must match the version in
 `tauri.conf.json` (for example, version `0.1.1` uses tag `v0.1.1`). The
-workflow builds and signs the NSIS updater bundle, then attaches it, its
-signature, and `latest.json` to that stable release.
+workflow builds the NSIS and MSI installers with Tauri's current updater
+artifact format, which signs the installer files directly. It attaches both
+installers, their `.sig` files, the portable archive, and `latest.json` to
+that stable release.
 
 The first updater-enabled build must be installed manually over older builds
 that did not include the Tauri updater plugin. After that, newer stable

@@ -215,9 +215,12 @@ jobs:
           if (-not $nsis) { throw "NSIS setup executable was not produced" }
           if (-not $msi) { throw "MSI installer was not produced" }
           if (-not (Test-Path $portable)) { throw "Portable Windows archive was not produced" }
-          $nsisUpdate = Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/nsis" -Filter *.nsis.zip.sig -File
+          $nsisUpdate = Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/nsis" -Filter *.exe.sig -File
           if (-not $nsisUpdate) { throw "Signed NSIS updater artifact was not produced" }
+          $msiUpdate = Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/msi" -Filter *.msi.sig -File
+          if (-not $msiUpdate) { throw "Signed MSI updater artifact was not produced" }
           $nsis, $msi | Select-Object Name, Length | Format-Table
+          $nsisUpdate, $msiUpdate | Select-Object Name, Length | Format-Table
           Get-Item $portable | Select-Object Name, Length | Format-Table
 
       - uses: actions/upload-artifact@v4
@@ -258,14 +261,12 @@ jobs:
 
           $assets = @(
             Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/nsis" -Filter *.exe -File | ForEach-Object FullName
-            Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/nsis" -Filter *.nsis.zip -File | ForEach-Object FullName
-            Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/nsis" -Filter *.nsis.zip.sig -File | ForEach-Object FullName
+            Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/nsis" -Filter *.exe.sig -File | ForEach-Object FullName
             Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/msi" -Filter *.msi -File | ForEach-Object FullName
-            Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/msi" -Filter *.msi.zip -File | ForEach-Object FullName
-            Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/msi" -Filter *.msi.zip.sig -File | ForEach-Object FullName
+            Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/msi" -Filter *.msi.sig -File | ForEach-Object FullName
             (Resolve-Path "lol-pick-tracker-portable-win64.zip").Path
           )
-          if ($assets.Count -lt 7) { throw "Expected signed NSIS/MSI updater bundles and portable Windows release assets" }
+          if ($assets.Count -lt 5) { throw "Expected signed NSIS/MSI installers and portable Windows release assets" }
 
           if (-not $isBranchBuild) {
             $config = Get-Content "apps/desktop/src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json
@@ -273,10 +274,10 @@ jobs:
             if ($releaseTag -ne $expectedTag) {
               throw "Stable release tag $releaseTag must match app version $expectedTag"
             }
-            $nsisBundle = Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/nsis" -Filter *.nsis.zip -File | Select-Object -First 1
+            $nsisBundle = Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/nsis" -Filter *.exe -File | Select-Object -First 1
             $signaturePath = "$($nsisBundle.FullName).sig"
             if (-not $nsisBundle -or -not (Test-Path $signaturePath)) {
-              throw "Signed NSIS updater bundle and signature are required"
+              throw "Signed NSIS installer and signature are required"
             }
             $manifest = @{
               version = $config.version
