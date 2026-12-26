@@ -260,7 +260,7 @@ class TimelineParticipantSeries(_Dto):
 
 class MatchTimelineAnalysis(_Dto):
     duration_seconds: float
-    user: TimelineParticipantSeries | None
+    swap_partner: TimelineParticipantSeries | None
     comparison_target: TimelineParticipantSeries | None
     swap_direction: Literal["incoming", "outgoing"] | None
     swap_accepted: bool | None

@@ -18,6 +18,7 @@ function series(
   position: string,
   isUser: boolean,
   metrics: Partial<Record<TimelineMetric, Array<number | null>>>,
+  teamId = isUser ? 200 : 100,
 ): TimelineParticipantSeries {
   const defaults: Record<TimelineMetric, Array<number | null>> = {
     gold: [2500, 5000],
@@ -36,7 +37,7 @@ function series(
   ) as Record<TimelineMetric, TimelineMetricPoint[]>
   return {
     participant_id: participantId,
-    team_id: isUser ? 200 : 100,
+    team_id: teamId,
     team_position: position,
     champion_id: championId,
     is_user: isUser,
@@ -47,7 +48,10 @@ function series(
 function timelineFixture(): MatchTimelineAnalysis {
   return {
     duration_seconds: 120,
-    user: series(4, 43, 'SUPPORT', true, {}),
+    swap_partner: series(2, 10, 'TOP', false, {
+      gold: [2300, 4800],
+      cs: [20, 41],
+    }, 200),
     comparison_target: series(7, 103, 'TOP', false, {
       gold: [2400, 4900],
       cs: [18, 39],
@@ -71,19 +75,19 @@ describe('SwapStatsCharts', () => {
 
     expect(screen.getByRole('heading', { name: 'Swap timeline' })).toBeInTheDocument()
     expect(screen.getByText('Compared enemy')).toBeInTheDocument()
-    expect(screen.getByText('Swap partner')).toBeInTheDocument()
+    expect(screen.getAllByText('Swap partner')).toHaveLength(10)
 
     const charts = screen.getAllByRole('img')
     expect(charts).toHaveLength(9)
     expect(
-      screen.getByRole('img', { name: 'Kills over match time: You compared with Swap partner’s lane opponent' }),
+      screen.getByRole('img', { name: 'Kills over match time: Swap partner compared with Enemy laner' }),
     ).toBeInTheDocument()
 
     const goldFigure = document.querySelector('[data-metric="Gold"]')
     expect(goldFigure).not.toBeNull()
-    expect(goldFigure?.querySelectorAll('.timeline-chart__series--user path').length).toBeGreaterThan(0)
+    expect(goldFigure?.querySelectorAll('.timeline-chart__series--partner path').length).toBeGreaterThan(0)
     expect(goldFigure?.querySelectorAll('.timeline-chart__series--target path').length).toBeGreaterThan(0)
-    expect(goldFigure?.querySelector('.timeline-chart__series--user path')?.getAttribute('d')).toContain('L')
+    expect(goldFigure?.querySelector('.timeline-chart__series--partner path')?.getAttribute('d')).toContain('L')
 
     expect(
       screen.getByText(
@@ -97,20 +101,20 @@ describe('SwapStatsCharts', () => {
 
   it('breaks the line where a timeline value is unavailable instead of plotting zero', () => {
     const timeline = timelineFixture()
-    timeline.user!.metrics.gold = points([2500, null, 6000])
+    timeline.swap_partner!.metrics.gold = points([2300, null, 6000])
     timeline.comparison_target!.metrics.gold = points([2400, null, 5900])
     timeline.duration_seconds = 180
 
     render(<SwapStatsCharts timeline={timeline} />)
 
     const goldFigure = document.querySelector('[data-metric="Gold"]')
-    const userPaths = goldFigure?.querySelectorAll('.timeline-chart__series--user path')
+    const partnerPaths = goldFigure?.querySelectorAll('.timeline-chart__series--partner path')
     // The line is split into separate path segments around the missing frame
     // instead of connecting or plotting zero at the gap.
-    expect(userPaths).toHaveLength(2)
-    expect(userPaths?.[0].getAttribute('d')).toMatch(/^M /)
-    expect(userPaths?.[1].getAttribute('d')).toMatch(/^M /)
-    expect(goldFigure?.querySelectorAll('.timeline-chart__series--user circle')).toHaveLength(2)
+    expect(partnerPaths).toHaveLength(2)
+    expect(partnerPaths?.[0].getAttribute('d')).toMatch(/^M /)
+    expect(partnerPaths?.[1].getAttribute('d')).toMatch(/^M /)
+    expect(goldFigure?.querySelectorAll('.timeline-chart__series--partner circle')).toHaveLength(2)
   })
 
   it('explains when timeline data was not captured', () => {
@@ -141,9 +145,9 @@ describe('SwapStatsCharts', () => {
     const timeline = timelineFixture()
     const empty = points([null, null])
     const emptyMetrics = Object.fromEntries(
-      Object.keys(timeline.user!.metrics).map((metric) => [metric, empty]),
+      Object.keys(timeline.swap_partner!.metrics).map((metric) => [metric, empty]),
     ) as Record<TimelineMetric, TimelineMetricPoint[]>
-    timeline.user = { ...timeline.user!, metrics: emptyMetrics }
+    timeline.swap_partner = { ...timeline.swap_partner!, metrics: emptyMetrics }
     timeline.comparison_target = {
       ...timeline.comparison_target!,
       metrics: emptyMetrics,

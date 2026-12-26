@@ -497,14 +497,8 @@ class MatchService:
             None,
         )
         user_row = participants[user_index] if user_index is not None else None
-        user_participant_id = mapping.get(user_index) if user_index is not None else None
-        user_series = (
-            _build_timeline_series(user_row, user_participant_id, frames)
-            if user_row is not None and user_participant_id is not None
-            else None
-        )
-
         notice: str | None = None
+        partner_series: TimelineParticipantSeries | None = None
         target_series: TimelineParticipantSeries | None = None
         swap = _most_recent_accepted_swap(match)
         partner: dict[str, object] | None = None
@@ -525,6 +519,10 @@ class MatchService:
                 if partner is None or partner_position is None or user_row.get("team_id") is None:
                     notice = "swap_partner_unresolved"
                 else:
+                    partner_index = next(
+                        (index for index, row in enumerate(participants) if row is partner),
+                        None,
+                    )
                     target_index = next(
                         (
                             index
@@ -536,6 +534,15 @@ class MatchService:
                         ),
                         None,
                     )
+                    partner_participant_id = (
+                        mapping.get(partner_index) if partner_index is not None else None
+                    )
+                    if partner_participant_id is None:
+                        notice = "participant_mapping_unresolved"
+                    else:
+                        partner_series = _build_timeline_series(
+                            partner, partner_participant_id, frames
+                        )
                     if target_index is None:
                         notice = "opponent_not_found"
                     else:
@@ -546,12 +553,12 @@ class MatchService:
                             target_series = _build_timeline_series(
                                 participants[target_index], target_participant_id, frames
                             )
-        if user_series is None and notice is None:
+        if partner_series is None and notice is None:
             notice = "participant_mapping_unresolved"
 
         return MatchTimelineAnalysis(
             duration_seconds=_timeline_duration_seconds(frames),
-            user=user_series,
+            swap_partner=partner_series,
             comparison_target=target_series,
             swap_direction=(
                 direction if direction in {"incoming", "outgoing"} else None  # type: ignore[arg-type]

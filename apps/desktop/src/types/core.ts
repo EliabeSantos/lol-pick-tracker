@@ -141,7 +141,7 @@ export type TimelineNotice =
 
 export interface MatchTimelineAnalysis {
   duration_seconds: number
-  user: TimelineParticipantSeries | null
+  swap_partner: TimelineParticipantSeries | null
   comparison_target: TimelineParticipantSeries | null
   swap_direction: 'incoming' | 'outgoing' | null
   swap_accepted: boolean | null

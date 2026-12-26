@@ -371,6 +371,14 @@ class TestTimelineAnalysis:
                 timestamp_ms=60_000,
                 participants=[
                     TimelineParticipantFrame(
+                        participant_id=2,
+                        total_gold=2300,
+                        xp=1750,
+                        level=4,
+                        minions_killed=19,
+                        jungle_minions_killed=1,
+                    ),
+                    TimelineParticipantFrame(
                         participant_id=4,
                         total_gold=2500,
                         current_gold=200,
@@ -418,6 +426,14 @@ class TestTimelineAnalysis:
             TimelineFrame(
                 timestamp_ms=120_000,
                 participants=[
+                    TimelineParticipantFrame(
+                        participant_id=2,
+                        total_gold=4800,
+                        xp=3400,
+                        level=6,
+                        minions_killed=41,
+                        jungle_minions_killed=0,
+                    ),
                     TimelineParticipantFrame(
                         participant_id=4,
                         total_gold=5000,
@@ -478,7 +494,7 @@ class TestTimelineAnalysis:
         session.flush()
         return match
 
-    def test_incoming_swap_compares_user_with_enemy_of_partner_lane(self, session):
+    def test_incoming_swap_compares_partner_with_enemy_of_their_lane(self, session):
         match = self._accepted_match(session)
 
         timeline = _service(session).review(match.id).timeline
@@ -495,26 +511,29 @@ class TestTimelineAnalysis:
             "items",
         ]
 
-        user = timeline.user
+        partner = timeline.swap_partner
         target = timeline.comparison_target
-        assert user is not None and target is not None
-        assert (user.participant_id, user.champion_id, user.team_position) == (4, 43, "SUPPORT")
+        assert partner is not None and target is not None
+        assert (partner.participant_id, partner.champion_id, partner.team_position) == (
+            2,
+            10,
+            "TOP",
+        )
         assert (target.participant_id, target.champion_id, target.team_position) == (
             7,
             103,
             "TOP",
         )
 
-        assert [p.time_seconds for p in user.metrics["gold"]] == [60.0, 120.0]
-        assert [p.value for p in user.metrics["gold"]] == [2500, 5000]
-        assert [p.value for p in user.metrics["current_gold"]] == [200, None]
-        assert [p.value for p in user.metrics["xp"]] == [1800, 3600]
-        assert [p.value for p in user.metrics["level"]] == [4, 6]
-        assert [p.value for p in user.metrics["cs"]] == [22, 46]
-        assert [p.value for p in user.metrics["kills"]] == [1, 1]
-        assert [p.value for p in user.metrics["deaths"]] == [1, 1]
-        assert [p.value for p in user.metrics["assists"]] == [1, 1]
-        assert [p.value for p in user.metrics["wards_placed"]] == [1, 1]
+        assert [p.time_seconds for p in partner.metrics["gold"]] == [60.0, 120.0]
+        assert [p.value for p in partner.metrics["gold"]] == [2300, 4800]
+        assert [p.value for p in partner.metrics["xp"]] == [1750, 3400]
+        assert [p.value for p in partner.metrics["level"]] == [4, 6]
+        assert [p.value for p in partner.metrics["cs"]] == [20, 41]
+        assert [p.value for p in partner.metrics["kills"]] == [1, 1]
+        assert [p.value for p in partner.metrics["deaths"]] == [0, 0]
+        assert [p.value for p in partner.metrics["assists"]] == [0, 0]
+        assert [p.value for p in partner.metrics["wards_placed"]] == [0, 0]
 
         assert [p.value for p in target.metrics["gold"]] == [2400, 4900]
         assert [p.value for p in target.metrics["cs"]] == [18, 39]
@@ -551,7 +570,7 @@ class TestTimelineAnalysis:
                 match_id=match.id,
                 user_team_id=200,
                 participants=[
-                    self._participant(None, 200, "TOP", 10, gold_earned=4200, cs=30),
+                    self._participant(None, 200, "TOP", 10, gold_earned=4800, cs=41),
                     self._participant(
                         None,
                         200,
@@ -574,7 +593,7 @@ class TestTimelineAnalysis:
 
         assert timeline is not None
         assert timeline.notice is None
-        assert timeline.user is not None and timeline.user.participant_id == 4
+        assert timeline.swap_partner is not None and timeline.swap_partner.participant_id == 2
         assert timeline.comparison_target is not None
         assert timeline.comparison_target.participant_id == 7
         assert timeline.comparison_target.champion_id == 103
@@ -623,7 +642,7 @@ class TestTimelineAnalysis:
 
         assert timeline is not None
         assert timeline.notice == "participant_mapping_unresolved"
-        assert timeline.user is None
+        assert timeline.swap_partner is None
         assert timeline.comparison_target is None
 
     def test_missing_timeline_fields_stay_null_in_series(self, session):
@@ -653,7 +672,7 @@ class TestTimelineAnalysis:
                 timestamp_ms=60_000,
                 participants=[
                     TimelineParticipantFrame(
-                        participant_id=4,
+                        participant_id=2,
                         total_gold=1000,
                         minions_killed=10,
                         jungle_minions_killed=2,
@@ -666,7 +685,7 @@ class TestTimelineAnalysis:
                 participants=[
                     # CS components present but XP/level unavailable.
                     TimelineParticipantFrame(
-                        participant_id=4,
+                        participant_id=2,
                         minions_killed=25,
                         jungle_minions_killed=0,
                     ),
@@ -684,14 +703,14 @@ class TestTimelineAnalysis:
         timeline = _service(session).review(match.id).timeline
 
         assert timeline is not None
-        assert timeline.user is not None and timeline.comparison_target is not None
-        user = timeline.user
-        assert [p.value for p in user.metrics["gold"]] == [1000, None]
-        assert [p.value for p in user.metrics["xp"]] == [None, None]
-        assert [p.value for p in user.metrics["level"]] == [None, None]
-        assert [p.value for p in user.metrics["cs"]] == [12, 25]
+        assert timeline.swap_partner is not None and timeline.comparison_target is not None
+        partner = timeline.swap_partner
+        assert [p.value for p in partner.metrics["gold"]] == [1000, None]
+        assert [p.value for p in partner.metrics["xp"]] == [None, None]
+        assert [p.value for p in partner.metrics["level"]] == [None, None]
+        assert [p.value for p in partner.metrics["cs"]] == [12, 25]
         # K/D/A counters stay cumulative even when gold/XP are missing.
-        assert [p.value for p in user.metrics["kills"]] == [0, 0]
+        assert [p.value for p in partner.metrics["kills"]] == [0, 0]
         target = timeline.comparison_target
         assert [p.value for p in target.metrics["gold"]] == [900, None]
         assert [p.value for p in target.metrics["cs"]] == [None, None]
@@ -718,7 +737,7 @@ class TestTimelineAnalysis:
         assert timeline is not None
         assert timeline.notice == "no_accepted_swap"
         assert timeline.comparison_target is None
-        assert timeline.user is not None
+        assert timeline.swap_partner is None
 
     def test_unresolved_partner_and_missing_opponent_notices(self, session):
         match = make_match(session, "LCU-missing-partner", player_win=True)
@@ -761,7 +780,8 @@ class TestTimelineAnalysis:
         assert timeline is not None
         assert timeline.notice == "opponent_not_found"
         assert timeline.comparison_target is None
-        assert timeline.user is not None
+        assert timeline.swap_partner is not None
+        assert timeline.swap_partner.participant_id == 2
 
     def test_match_without_timeline_snapshot_returns_none(self, session):
         match = make_match(session, "LCU-no-timeline", player_win=True)

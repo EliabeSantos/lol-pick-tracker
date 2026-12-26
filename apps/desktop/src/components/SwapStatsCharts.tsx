@@ -80,16 +80,16 @@ function pathSegments(
 
 function TimeSeriesChart({
   title,
-  userPoints,
+  partnerPoints,
   targetPoints,
   duration,
 }: {
   title: string
-  userPoints: TimelineMetricPoint[]
+  partnerPoints: TimelineMetricPoint[]
   targetPoints: TimelineMetricPoint[]
   duration: number
 }) {
-  const allPoints = [...userPoints, ...targetPoints]
+  const allPoints = [...partnerPoints, ...targetPoints]
   const values = allPoints.flatMap((point) => (point.value === null ? [] : [point.value]))
   const hasData = values.length > 0
   const maxTime = Math.max(
@@ -105,7 +105,7 @@ function TimeSeriesChart({
   const xTicks = [0, maxTime / 2, maxTime]
   const ariaLabel = t('review.chartAria', {
     metric: title,
-    user: t('review.timelineLegendUser'),
+    partner: t('review.timelineLegendPartner'),
     target: t('review.timelineLegendTarget'),
   })
 
@@ -114,8 +114,8 @@ function TimeSeriesChart({
       <figcaption>
         <span className="timeline-chart__title">{title}</span>
         <span className="timeline-chart__legend">
-          <span className="timeline-chart__legend-item timeline-chart__legend-item--user">
-            {t('review.timelineLegendUser')}
+          <span className="timeline-chart__legend-item timeline-chart__legend-item--partner">
+            {t('review.timelineLegendPartner')}
           </span>
           <span className="timeline-chart__legend-item timeline-chart__legend-item--target">
             {t('review.timelineLegendTarget')}
@@ -173,7 +173,7 @@ function TimeSeriesChart({
 
           {(
             [
-              { tone: 'user', points: userPoints },
+              { tone: 'partner', points: partnerPoints },
               { tone: 'target', points: targetPoints },
             ] as const
           ).map(({ tone, points }) => (
@@ -222,7 +222,7 @@ export default function SwapStatsCharts({ timeline }: SwapStatsChartsProps) {
     )
   }
 
-  const user = timeline.user
+  const partner = timeline.swap_partner
   const target = timeline.comparison_target
 
   return (
@@ -235,21 +235,14 @@ export default function SwapStatsCharts({ timeline }: SwapStatsChartsProps) {
         </p>
       ) : null}
 
-      {user && target ? (
+      {partner && target ? (
         <>
           <dl className="review-timeline__context">
             <div>
-              <dt>{t('review.yourSeries')}</dt>
-              <dd>
-                <ChampionLabel id={user.champion_id} />
-                <span>{formatPosition(user.team_position)}</span>
-              </dd>
-            </div>
-            <div>
               <dt>{t('review.swapPartner')}</dt>
               <dd>
-                <ChampionLabel id={timeline.swap_partner_champion_id} />
-                <span>{formatPosition(timeline.swap_partner_position)}</span>
+                <ChampionLabel id={partner.champion_id} />
+                <span>{formatPosition(partner.team_position)}</span>
               </dd>
             </div>
             <div>
@@ -266,7 +259,7 @@ export default function SwapStatsCharts({ timeline }: SwapStatsChartsProps) {
               <TimeSeriesChart
                 key={metric}
                 title={t(labelKey)}
-                userPoints={user.metrics[metric]}
+                partnerPoints={partner.metrics[metric]}
                 targetPoints={target.metrics[metric]}
                 duration={timeline.duration_seconds}
               />

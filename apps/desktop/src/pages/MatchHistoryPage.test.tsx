@@ -246,16 +246,16 @@ const REVIEW_WITH_TIMELINE: MatchReview = {
   ],
   timeline: {
     duration_seconds: 1200,
-    user: {
-      participant_id: 4,
+    swap_partner: {
+      participant_id: 2,
       team_id: 200,
-      team_position: 'SUPPORT',
-      champion_id: 43,
-      is_user: true,
+      team_position: 'TOP',
+      champion_id: 10,
+      is_user: false,
       metrics: {
-        gold: metricPoints([2500, 5000]),
+        gold: metricPoints([2300, 4800]),
         current_gold: metricPoints([200, 350]),
-        xp: metricPoints([1800, 3600]),
+        xp: metricPoints([1750, 3400]),
         level: metricPoints([4, 6]),
         cs: metricPoints([22, 46]),
         kills: metricPoints([0, 2]),
