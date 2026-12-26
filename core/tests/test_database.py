@@ -15,7 +15,14 @@ from tests.conftest import add_player, add_swap, make_match
 
 def test_init_creates_all_tables(engine):
     tables = set(inspect(engine).get_table_names())
-    assert {"matches", "swap_requests", "players", "lane_performances"} <= tables
+    assert {
+        "matches",
+        "swap_requests",
+        "players",
+        "lane_performances",
+        "match_review_snapshots",
+        "match_timeline_snapshots",
+    } <= tables
 
 
 def test_init_is_idempotent(engine):

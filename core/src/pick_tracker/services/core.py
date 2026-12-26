@@ -30,6 +30,7 @@ from pick_tracker.services.dto import (
 from pick_tracker.services.ingestion import (
     EventIngestor,
     backfill_stored_draft_pick_positions,
+    matches_missing_timeline_game_ids,
     matches_needing_recovery_game_ids,
     purge_abandoned_lcu_matches,
     purge_remake_matches,
@@ -82,6 +83,7 @@ class Core:
         self.collector: Collector = create_collector(
             self._settings.get("collector", "none"),
             recovery_game_ids=self._pending_review_game_ids(),
+            timeline_game_ids=self._pending_timeline_game_ids(),
         )
         self.collector.start(self._on_collector_event)
         logger.info(
@@ -165,6 +167,7 @@ class Core:
             self.collector = create_collector(
                 self._settings["collector"],
                 recovery_game_ids=self._pending_review_game_ids(),
+                timeline_game_ids=self._pending_timeline_game_ids(),
             )
             self.collector.start(self._on_collector_event)
             logger.info("collector changed", extra={"collector": self._settings["collector"]})
@@ -189,6 +192,11 @@ class Core:
         """Finished LCU matches still missing a complete post-game review."""
         with session_scope(self.engine) as session:
             return matches_needing_recovery_game_ids(session)
+
+    def _pending_timeline_game_ids(self) -> list[str]:
+        """Reviewed LCU matches whose timeline has not been captured yet."""
+        with session_scope(self.engine) as session:
+            return matches_missing_timeline_game_ids(session)
 
     @property
     def _user_puuid(self) -> str | None:

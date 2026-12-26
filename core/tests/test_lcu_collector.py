@@ -25,6 +25,7 @@ class FakeLcuClient:
         self.eog: dict[str, object] = {}
         self.history: dict[str, object] = {}
         self.details: dict[str, dict[str, object]] = {}
+        self.timelines: dict[str, dict[str, object]] = {}
         self.summoner: dict[str, object] = {}
         self.swaps: list[dict[str, object]] = []
 
@@ -51,6 +52,9 @@ class FakeLcuClient:
 
     def match_details(self, game_id: str) -> dict[str, object]:
         return self.details.get(str(game_id), {})
+
+    def game_timeline(self, game_id: str) -> dict[str, object]:
+        return self.timelines.get(str(game_id), {})
 
     def pick_order_swaps(self) -> list[dict[str, object]]:
         return self.swaps
@@ -1162,6 +1166,224 @@ class TestRecoveryFromMatchHistory:
         collector._poll()  # must not re-queue the abandoned game
         collector._poll()
         assert collector._recovery_queue == []
+
+
+def timeline_payload(game_id: int = 111) -> dict[str, object]:
+    """LCU game-timeline frames with numeric participant IDs and events."""
+    return {
+        "gameId": game_id,
+        "frames": [
+            {
+                "timestamp": 60_000,
+                "participantFrames": {
+                    "1": {
+                        "participantId": 1,
+                        "totalGold": 2500,
+                        "currentGold": 200,
+                        "xp": 1800,
+                        "level": 4,
+                        "minionsKilled": 20,
+                        "jungleMinionsKilled": 2,
+                    },
+                    "2": {
+                        "participantId": 2,
+                        "totalGold": 2400,
+                        "xp": 1700,
+                        "level": 4,
+                        "minionsKilled": 18,
+                        "jungleMinionsKilled": 0,
+                    },
+                    "3": {
+                        "participantId": 3,
+                        "totalGold": 2300,
+                        # xp/level/CS genuinely missing in this frame
+                    },
+                },
+                "events": [
+                    {
+                        "type": "CHAMPION_KILL",
+                        "timestamp": 45_000,
+                        "killerId": 1,
+                        "victimId": 2,
+                        "assistingParticipantIds": [3, 3],
+                    },
+                    {
+                        "type": "WARD_PLACED",
+                        "timestamp": 55_000,
+                        "participantId": 1,
+                    },
+                    {
+                        "type": "ITEM_PURCHASED",
+                        "timestamp": 10_000,
+                        "participantId": 1,
+                        "itemId": 1001,
+                    },
+                    {
+                        "type": "CHAMPION_KILL",
+                        "timestamp": -5,
+                        "killerId": 1,
+                        "victimId": 2,
+                    },
+                ],
+            },
+            {
+                "timestamp": 120_000,
+                "participantFrames": {
+                    "1": {
+                        "participantId": 1,
+                        "totalGold": 5000,
+                        "currentGold": 350,
+                        "xp": 3600,
+                        "level": 6,
+                        "minionsKilled": 42,
+                        "jungleMinionsKilled": 4,
+                    },
+                    "2": {
+                        "participantId": 2,
+                        "totalGold": 4900,
+                        "xp": 3500,
+                        "level": 6,
+                        "minionsKilled": 39,
+                        "jungleMinionsKilled": 0,
+                    },
+                },
+                "events": [],
+            },
+        ],
+    }
+
+
+class TestTimelineCapture:
+    def test_postgame_review_captures_normalized_timeline_once(
+        self, client: FakeLcuClient, harness
+    ):
+        collector, events = harness
+        enter_champ_select(client, 111)
+        collector._poll()
+        enter_live_game(client, 111)
+        collector._poll()
+
+        client.phase = "EndOfGame"
+        client.eog = eog_block(111)
+        client.timelines["111"] = timeline_payload(111)
+        collector._poll()
+
+        assert [e.type for e in events] == ["match.reviewed", "match.timeline_recorded"]
+        timeline = events[1]
+        assert timeline.riot_match_id == "LCU-111"
+        assert timeline.source == "lcu"
+        assert [frame.timestamp_ms for frame in timeline.frames] == [60_000, 120_000]
+
+        first = timeline.frames[0]
+        participants = {p.participant_id: p for p in first.participants}
+        assert set(participants) == {1, 2, 3}
+        assert participants[1].total_gold == 2500
+        assert participants[1].current_gold == 200
+        assert (participants[1].xp, participants[1].level) == (1800, 4)
+        assert (participants[1].minions_killed, participants[1].jungle_minions_killed) == (20, 2)
+        # Missing fields stay None rather than being replaced with zero.
+        assert participants[3].xp is None
+        assert participants[3].level is None
+        assert participants[3].minions_killed is None
+        assert participants[3].jungle_minions_killed is None
+
+        assert [event.type for event in first.events] == ["CHAMPION_KILL", "WARD_PLACED"]
+        kill, ward = first.events
+        assert ward.participant_id == 1
+        assert kill.killer_id == 1 and kill.victim_id == 2
+        assert kill.assisting_ids == [3]
+
+        assert collector._timeline_queue == []
+        collector._poll()
+        assert [e.type for e in events].count("match.timeline_recorded") == 1
+
+    def test_history_review_carries_authoritative_participant_ids(
+        self, client: FakeLcuClient, harness
+    ):
+        collector, events = harness
+        enter_champ_select(client, 111)
+        collector._poll()
+        enter_live_game(client, 111)
+        collector._poll()
+
+        client.phase = "Lobby"
+        client.summoner = {"summonerId": 555, "puuid": "puuid-1"}
+        client.history = {"games": {"games": [history_game(111)]}}
+        client.timelines["111"] = timeline_payload(111)
+        collector._poll()
+
+        review = reviews(events)[0]
+        assert {p.participant_id for p in review.participants} == {1, 2, 3, 4}
+        assert any(e.type == "match.timeline_recorded" for e in events)
+
+    def test_eog_review_leaves_participant_id_unknown(self, client: FakeLcuClient, harness):
+        collector, events = harness
+        enter_champ_select(client, 111)
+        collector._poll()
+        enter_live_game(client, 111)
+        collector._poll()
+
+        client.phase = "EndOfGame"
+        client.eog = eog_block(111)
+        client.timelines["111"] = timeline_payload(111)
+        collector._poll()
+
+        review = reviews(events)[0]
+        assert all(p.participant_id is None for p in review.participants)
+
+    def test_missing_timeline_stays_queued_until_it_becomes_available(
+        self, client: FakeLcuClient, harness
+    ):
+        collector, events = harness
+        enter_champ_select(client, 111)
+        collector._poll()
+        enter_live_game(client, 111)
+        collector._poll()
+
+        client.phase = "EndOfGame"
+        client.eog = eog_block(111)
+        collector._poll()
+        assert [e.type for e in events] == ["match.reviewed"]
+        assert collector._timeline_queue == ["111"]
+
+        client.timelines["111"] = timeline_payload(111)
+        collector._poll()
+        assert [e.type for e in events] == ["match.reviewed", "match.timeline_recorded"]
+        assert collector._timeline_queue == []
+
+    def test_malformed_timeline_is_not_emitted_and_attempts_are_capped(
+        self, client: FakeLcuClient, harness, monkeypatch
+    ):
+        monkeypatch.setattr(lcu_module, "MAX_RECOVERY_ATTEMPTS", 2)
+        collector, events = harness
+        enter_champ_select(client, 111)
+        collector._poll()
+        enter_live_game(client, 111)
+        collector._poll()
+
+        client.phase = "EndOfGame"
+        client.eog = eog_block(111)
+        client.timelines["111"] = {"frames": []}
+        collector._poll()
+        assert [e.type for e in events] == ["match.reviewed"]
+        assert collector._timeline_queue == ["111"]
+
+        collector._poll()
+        assert collector._timeline_queue == []
+        assert [e.type for e in events] == ["match.reviewed"]
+
+    def test_startup_timeline_backfill_requests_queued_games(self, client: FakeLcuClient):
+        collector = LcuCollector(client, timeline_game_ids=["LCU-111", "222"])
+        events: list = []
+        collector._callback = events.append
+        client.phase = "Lobby"
+        client.timelines["111"] = timeline_payload(111)
+        collector._poll()
+
+        assert [e.riot_match_id for e in events if e.type == "match.timeline_recorded"] == [
+            "LCU-111"
+        ]
+        assert collector._timeline_queue == ["222"]
 
 
 class TestEndOfGameStatsPath:

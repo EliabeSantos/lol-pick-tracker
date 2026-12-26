@@ -10,6 +10,7 @@ from pick_tracker.database.models import (
     Match,
     MatchDraftPick,
     MatchReviewSnapshot,
+    MatchTimelineSnapshot,
     SwapRequest,
     SwapRequestReview,
 )
@@ -20,14 +21,19 @@ from pick_tracker.domain.events import (
     MatchDiscarded,
     MatchDiscovered,
     MatchReviewRecorded,
+    MatchTimelineRecorded,
     ReviewParticipant,
     SwapRequestDetected,
     SwapRequestResolved,
+    TimelineEvent,
+    TimelineFrame,
+    TimelineParticipantFrame,
 )
 from pick_tracker.services.ingestion import (
     EventIngestor,
     backfill_stored_draft_pick_positions,
     matches_missing_review_game_ids,
+    matches_missing_timeline_game_ids,
     matches_needing_recovery_game_ids,
     purge_abandoned_lcu_matches,
     purge_remake_matches,
@@ -575,6 +581,136 @@ class TestEventIngestor:
         assert swap.requester_position is None
         assert swap.champion_id is None
         assert swap.accepted is None
+
+
+class TestTimelineIngestion:
+    def _timeline_event(self, game_id: str = "LCU-timeline") -> MatchTimelineRecorded:
+        return MatchTimelineRecorded(
+            type="match.timeline_recorded",
+            riot_match_id=game_id,
+            frames=[
+                TimelineFrame(
+                    timestamp_ms=60_000,
+                    participants=[
+                        TimelineParticipantFrame(
+                            participant_id=1,
+                            total_gold=2500,
+                            current_gold=250,
+                            xp=1800,
+                            level=4,
+                            minions_killed=20,
+                            jungle_minions_killed=2,
+                        ),
+                        TimelineParticipantFrame(
+                            participant_id=2,
+                            total_gold=2400,
+                            xp=1700,
+                            level=4,
+                            minions_killed=18,
+                            jungle_minions_killed=0,
+                        ),
+                    ],
+                    events=[
+                        TimelineEvent(
+                            timestamp_ms=45_000,
+                            type="CHAMPION_KILL",
+                            killer_id=1,
+                            victim_id=2,
+                            assisting_ids=[],
+                        ),
+                        TimelineEvent(
+                            timestamp_ms=56_000,
+                            type="WARD_PLACED",
+                            participant_id=1,
+                        ),
+                    ],
+                ),
+                TimelineFrame(
+                    timestamp_ms=120_000,
+                    participants=[
+                        TimelineParticipantFrame(participant_id=1, total_gold=5000, xp=3600),
+                        TimelineParticipantFrame(participant_id=2, total_gold=None, level=5),
+                    ],
+                    events=[],
+                ),
+            ],
+        )
+
+    def test_timeline_is_stored_after_test_review_and_update_replaces_frames(self, session):
+        match = make_match(session, "LCU-timeline", player_win=True)
+        session.add(MatchReviewSnapshot(match_id=match.id, participants=[], teams=[]))
+        ingestor = EventIngestor(session)
+        event = self._timeline_event()
+
+        ingestor.handle(event)
+        session.flush()
+        snapshot = session.get(MatchTimelineSnapshot, match.id)
+        assert snapshot is not None
+        assert len(snapshot.frames) == 2
+        assert snapshot.frames[0]["timestamp_ms"] == 60_000
+        assert snapshot.frames[0]["participants"][1]["participant_id"] == 2
+        assert snapshot.frames[0]["events"][0]["type"] == "CHAMPION_KILL"
+        first_captured_at = snapshot.captured_at
+
+        ingestor.handle(
+            MatchTimelineRecorded(
+                type="match.timeline_recorded",
+                riot_match_id="LCU-timeline",
+                frames=[
+                    TimelineFrame(
+                        timestamp_ms=30_000,
+                        participants=[TimelineParticipantFrame(participant_id=1, xp=900)],
+                    )
+                ],
+            )
+        )
+        session.flush()
+        assert session.query(MatchTimelineSnapshot).count() == 1
+        assert len(snapshot.frames) == 1
+        assert snapshot.frames[0]["timestamp_ms"] == 30_000
+        assert snapshot.captured_at >= first_captured_at
+
+    def test_timeline_for_unknown_match_creates_match_and_survives_reload(self, session):
+        EventIngestor(session).handle(self._timeline_event("LCU-orphan"))
+        session.flush()
+        session.expire_all()
+
+        match = session.query(Match).filter_by(riot_match_id="LCU-orphan").one()
+        assert match.timeline is not None
+        assert len(match.timeline.frames) == 2
+        assert match.review is None
+
+    def test_deleting_match_cascades_to_timeline(self, session):
+        match = make_match(session, "LCU-delete-timeline", player_win=True)
+        EventIngestor(session).handle(self._timeline_event("LCU-delete-timeline"))
+        session.flush()
+        assert session.get(MatchTimelineSnapshot, match.id) is not None
+
+        session.delete(match)
+        session.flush()
+
+        assert session.query(MatchTimelineSnapshot).count() == 0
+
+    def test_missing_timeline_query_selects_only_reviewed_lcu_matches(self, session):
+        reviewed_with_timeline = make_match(session, "LCU-100", minutes_offset=20, player_win=True)
+        session.add(
+            MatchReviewSnapshot(match_id=reviewed_with_timeline.id, participants=[], teams=[])
+        )
+        session.add(MatchTimelineSnapshot(match_id=reviewed_with_timeline.id, frames=[]))
+        reviewed_missing = make_match(session, "LCU-200", minutes_offset=10, player_win=False)
+        session.add(MatchReviewSnapshot(match_id=reviewed_missing.id, participants=[], teams=[]))
+        reviewed_missing_old = make_match(session, "LCU-300", minutes_offset=0, player_win=True)
+        session.add(
+            MatchReviewSnapshot(match_id=reviewed_missing_old.id, participants=[], teams=[])
+        )
+        # Unreviewed and non-LCU rows are not timeline backfill candidates.
+        make_match(session, "LCU-400", minutes_offset=30, player_win=True)
+        unreviewed = make_match(session, "EUW1-500", player_win=True)
+        session.add(MatchReviewSnapshot(match_id=unreviewed.id, participants=[], teams=[]))
+        session.flush()
+
+        assert matches_missing_timeline_game_ids(session) == ["200", "300"]
+        assert matches_missing_timeline_game_ids(session, limit=1) == ["200"]
 
 
 class TestMockCollectorPipeline:

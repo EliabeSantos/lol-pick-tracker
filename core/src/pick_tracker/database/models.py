@@ -36,6 +36,7 @@ __all__ = [
     "Match",
     "MatchDraftPick",
     "MatchReviewSnapshot",
+    "MatchTimelineSnapshot",
     "Player",
     "SwapRequest",
     "SwapRequestReview",
@@ -102,6 +103,12 @@ class Match(Base):
         lazy="selectin",
     )
     review: Mapped[MatchReviewSnapshot | None] = relationship(
+        back_populates="match",
+        cascade="all, delete-orphan",
+        uselist=False,
+        lazy="selectin",
+    )
+    timeline: Mapped[MatchTimelineSnapshot | None] = relationship(
         back_populates="match",
         cascade="all, delete-orphan",
         uselist=False,
@@ -285,3 +292,27 @@ class MatchReviewSnapshot(Base):
     )
 
     match: Mapped[Match] = relationship(back_populates="review")
+
+
+class MatchTimelineSnapshot(Base):
+    """Normalized per-minute LCU match timeline for one finished match.
+
+    Stored separately from ``match_review_snapshots`` so existing databases
+    gain timeline support by creating a new table only.  ``frames`` contains
+    numeric per-participant cumulative progression and the timeline events
+    needed to derive K/D/A without inventing missing metrics.
+    """
+
+    __tablename__ = "match_timeline_snapshots"
+
+    match_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("matches.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    frames: Mapped[list[dict[str, object]]] = mapped_column(JSON, nullable=False, default=list)
+    captured_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, nullable=False, default=utc_now, server_default=text("CURRENT_TIMESTAMP")
+    )
+
+    match: Mapped[Match] = relationship(back_populates="timeline")

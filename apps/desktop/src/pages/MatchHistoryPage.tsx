@@ -199,7 +199,7 @@ function MatchReviewPanel({ matchId, onClose }: { matchId: number; onClose: () =
       {data.swap_requests.length ? <SwapRequestReview swaps={data.swap_requests} /> : null}
       {data.teams.length ? <TeamObjectiveSummary teams={data.teams} userTeamId={userTeamId} /> : null}
       {data.participants.length ? <Scoreboard participants={data.participants} userTeamId={userTeamId} /> : null}
-      {data.participants.length && data.swap_requests.length ? <SwapStatsCharts participants={data.participants} swapRequests={data.swap_requests} userTeamId={userTeamId} /> : null}
+      {data.participants.length && data.swap_requests.length ? <SwapStatsCharts timeline={data.timeline} /> : null}
     </div>}
     </section>
   </dialog>

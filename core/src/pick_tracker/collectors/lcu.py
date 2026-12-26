@@ -17,10 +17,14 @@ from pick_tracker.domain.events import (
     MatchCompleted,
     MatchDiscarded,
     MatchReviewRecorded,
+    MatchTimelineRecorded,
     ReviewParticipant,
     ReviewTeam,
     SwapRequestDetected,
     SwapRequestResolved,
+    TimelineEvent,
+    TimelineFrame,
+    TimelineParticipantFrame,
 )
 from pick_tracker.domain.positions import normalize_position
 from pick_tracker.domain.rules import is_remake_duration
@@ -64,6 +68,7 @@ class LcuCollector(Collector):
         client: LcuClient | None = None,
         *,
         recovery_game_ids: Sequence[str] = (),
+        timeline_game_ids: Sequence[str] = (),
     ) -> None:
         self._client = client or create_lcu_client()
         self._callback: EventCallback | None = None
@@ -86,6 +91,13 @@ class LcuCollector(Collector):
         self._recovery_attempts: dict[str, int] = {}
         self._recovery_detail_checked_at: dict[str, float] = {}
         self._last_recovery_check_at = 0.0
+        # Timeline frames arrive independently from the scoreboard. Keep a
+        # separate queue so a missing timeline never loses a recovered review,
+        # and older reviewed matches are still backfilled on startup.
+        self._timeline_queue: list[str] = []
+        self._timeline_recorded: set[str] = set()
+        self._timeline_attempts: dict[str, int] = {}
+        self._last_timeline_check_at = 0.0
         self._identity_fetched = False
         self._current_summoner_id: int | None = None
         self._current_puuid: str | None = None
@@ -99,6 +111,10 @@ class LcuCollector(Collector):
             game_id = _normalize_game_id(raw_game_id)
             if game_id:
                 self._enqueue_recovery(game_id)
+        for raw_game_id in timeline_game_ids:
+            game_id = _normalize_game_id(raw_game_id)
+            if game_id:
+                self._enqueue_timeline(game_id)
 
     def start(self, on_event: EventCallback) -> None:
         with self._lock:
@@ -176,6 +192,7 @@ class LcuCollector(Collector):
         # Older games still pending (e.g. the client opened a new draft
         # before history synced) keep retrying from local history.
         self._process_recovery_queue()
+        self._process_timeline_queue()
 
     def _queue_event(self, event: CoreEvent) -> None:
         self._pending_events.append(event)
@@ -473,6 +490,54 @@ class LcuCollector(Collector):
         self._recovery_attempts.pop(game_id, None)
         self._recovery_detail_checked_at.pop(game_id, None)
 
+    def _enqueue_timeline(self, game_id: str) -> None:
+        if not game_id or game_id in self._timeline_recorded or game_id in self._timeline_queue:
+            return
+        if len(self._timeline_queue) >= MAX_QUEUED_GAMES:
+            dropped = self._timeline_queue.pop(0)
+            self._timeline_attempts.pop(dropped, None)
+            logger.warning("timeline queue overflow, dropping game", extra={"game_id": dropped})
+        self._timeline_queue.append(game_id)
+        self._timeline_attempts.setdefault(game_id, 0)
+
+    def _process_timeline_queue(self) -> None:
+        if not self._timeline_queue:
+            return
+        now = monotonic()
+        if now - self._last_timeline_check_at < RECOVERY_RETRY_SECONDS:
+            return
+        self._last_timeline_check_at = now
+        for game_id in list(self._timeline_queue):
+            recorded = self._timeline_recorded
+            if game_id in recorded:
+                self._timeline_queue.remove(game_id)
+                self._timeline_attempts.pop(game_id, None)
+                continue
+            try:
+                payload = self._client.game_timeline(game_id)
+            except IntegrationUnavailable as exc:
+                logger.debug(
+                    "match timeline unavailable",
+                    extra={"game_id": game_id, "error": str(exc)},
+                )
+                payload = {}
+            event = _build_timeline_from_payload(payload, game_id=game_id)
+            if event is not None:
+                self._timeline_recorded.add(game_id)
+                self._timeline_queue.remove(game_id)
+                self._timeline_attempts.pop(game_id, None)
+                self._emit(event)
+                continue
+            attempts = self._timeline_attempts.get(game_id, 0) + 1
+            self._timeline_attempts[game_id] = attempts
+            if attempts >= MAX_RECOVERY_ATTEMPTS:
+                self._timeline_queue.remove(game_id)
+                self._timeline_attempts.pop(game_id, None)
+                logger.warning(
+                    "local timeline never exposed this game",
+                    extra={"game_id": game_id, "attempts": attempts},
+                )
+
     def _process_recovery_queue(self) -> None:
         if not self._recovery_queue:
             return
@@ -586,6 +651,7 @@ class LcuCollector(Collector):
         if event.player_win is not None:
             self._recovery_completed.add(game_id)
         self._emit(event)
+        self._enqueue_timeline(game_id)
         with self._lock:
             self._detail = "revisão da partida salva"
 
@@ -661,6 +727,7 @@ class LcuCollector(Collector):
             self._recovery_reviewed.add(game_id)
             self._recovery_completed.add(game_id)
             self._emit(event)
+            self._enqueue_timeline(game_id)
             with self._lock:
                 self._detail = "revisão recuperada do histórico local do League"
             return True
@@ -703,6 +770,7 @@ class LcuCollector(Collector):
                 duration_seconds=duration,
             )
         )
+        self._enqueue_timeline(game_id)
         with self._lock:
             self._detail = "resultado recuperado do histórico local do League"
 
@@ -1433,6 +1501,7 @@ def _build_review_from_history(
             win = game_win
         kills = _stat_int(stats, "CHAMPIONS_KILLED", "kills")
         participant = ReviewParticipant(
+            participant_id=_positive_integer(row.get("participantId")),
             team_id=_integer(row.get("teamId")),
             team_position=_history_position(row),
             champion_id=_integer(row.get("championId")),
@@ -1500,6 +1569,118 @@ def _build_review_from_history(
         player_win=next((p.win for p in participants if p.is_user), None),
         participants=participants,
         teams=teams,
+    )
+
+
+def _build_timeline_from_payload(
+    payload: dict[str, object], *, game_id: str
+) -> MatchTimelineRecorded | None:
+    """Map the LCU timeline frames onto the normalized core event.
+
+    Only fields exposed by the local timeline are carried over. Missing or
+    malformed numeric values stay ``None`` instead of being replaced with
+    zero, and unsupported event types are dropped rather than guessed.
+    """
+    raw_frames = payload.get("frames")
+    if not isinstance(raw_frames, list):
+        return None
+    frames: list[TimelineFrame] = []
+    for raw_frame in raw_frames:
+        if not isinstance(raw_frame, dict):
+            continue
+        timestamp = _integer(raw_frame.get("timestamp"))
+        if timestamp is None or timestamp < 0:
+            continue
+        participants: list[TimelineParticipantFrame] = []
+        seen_participants: set[int] = set()
+        raw_participants = raw_frame.get("participantFrames")
+        if isinstance(raw_participants, dict):
+            entries = list(raw_participants.items())
+        elif isinstance(raw_participants, list):
+            entries = [(None, entry) for entry in raw_participants]
+        else:
+            entries = []
+        for raw_key, raw_participant in entries:
+            if not isinstance(raw_participant, dict):
+                continue
+            participant_id = _positive_integer(raw_participant.get("participantId"))
+            if participant_id is None:
+                participant_id = _positive_integer(raw_key)
+            if participant_id is None or participant_id in seen_participants:
+                continue
+            fields: dict[str, int | None] = {"participant_id": participant_id}
+            for raw_name, attribute in (
+                ("totalGold", "total_gold"),
+                ("currentGold", "current_gold"),
+                ("xp", "xp"),
+                ("level", "level"),
+                ("minionsKilled", "minions_killed"),
+                ("jungleMinionsKilled", "jungle_minions_killed"),
+            ):
+                value = _integer(raw_participant.get(raw_name))
+                if value is not None and value >= 0:
+                    fields[attribute] = value
+            participants.append(TimelineParticipantFrame(**fields))  # type: ignore[arg-type]
+            seen_participants.add(participant_id)
+
+        events: list[TimelineEvent] = []
+        raw_events = raw_frame.get("events")
+        if isinstance(raw_events, list):
+            for raw_event in raw_events:
+                event = _normalize_timeline_event(raw_event)
+                if event is not None:
+                    events.append(event)
+        frames.append(
+            TimelineFrame(
+                timestamp_ms=timestamp,
+                participants=participants,
+                events=events,
+            )
+        )
+    if not frames:
+        return None
+    frames.sort(key=lambda frame: frame.timestamp_ms)
+    return MatchTimelineRecorded(
+        type="match.timeline_recorded",
+        riot_match_id=f"LCU-{game_id}",
+        frames=frames,
+    )
+
+
+def _normalize_timeline_event(raw_event: object) -> TimelineEvent | None:
+    if not isinstance(raw_event, dict):
+        return None
+    event_type = _string(raw_event.get("type"))
+    if event_type not in {"CHAMPION_KILL", "WARD_PLACED"}:
+        return None
+    timestamp = _integer(raw_event.get("timestamp"))
+    if timestamp is None or timestamp < 0:
+        return None
+    if event_type == "CHAMPION_KILL":
+        victim_id = _positive_integer(raw_event.get("victimId"))
+        if victim_id is None:
+            return None
+        assisting_ids: list[int] = []
+        raw_assists = raw_event.get("assistingParticipantIds")
+        if isinstance(raw_assists, list):
+            for raw_assist in raw_assists:
+                participant_id = _positive_integer(raw_assist)
+                if participant_id is not None and participant_id not in assisting_ids:
+                    assisting_ids.append(participant_id)
+        return TimelineEvent(
+            timestamp_ms=timestamp,
+            type="CHAMPION_KILL",
+            killer_id=_positive_integer(raw_event.get("killerId")),
+            victim_id=victim_id,
+            assisting_ids=assisting_ids,
+        )
+    participant_id = _positive_integer(raw_event.get("participantId"))
+    if participant_id is None:
+        return None
+    return TimelineEvent(
+        timestamp_ms=timestamp,
+        type="WARD_PLACED",
+        participant_id=participant_id,
     )
 
 
@@ -1601,6 +1782,7 @@ def _build_match_review(
             items = [item for raw in (raw_items or []) if (item := _integer(raw)) not in (None, 0)]
             participants.append(
                 ReviewParticipant(
+                    participant_id=_positive_integer(player.get("participantId")),
                     team_id=team_id,
                     team_position=_normalize_position(player.get("detectedTeamPosition"))
                     or _normalize_position(player.get("selectedPosition")),

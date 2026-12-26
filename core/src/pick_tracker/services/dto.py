@@ -23,6 +23,7 @@ __all__ = [
     "MatchReviewSwap",
     "MatchReviewTeam",
     "MatchSummary",
+    "MatchTimelineAnalysis",
     "OverviewStats",
     "PickOrderStat",
     "PickTimingStats",
@@ -32,6 +33,9 @@ __all__ = [
     "PositionStats",
     "PositionWinRateStat",
     "SwapStats",
+    "TimelineMetric",
+    "TimelineMetricPoint",
+    "TimelineParticipantSeries",
     "TimingBreakdown",
 ]
 
@@ -175,6 +179,7 @@ class MatchSummary(_Dto):
 
 
 class MatchReviewParticipant(_Dto):
+    participant_id: int | None = None
     team_id: int | None
     team_position: str | None
     champion_id: int | None
@@ -226,6 +231,53 @@ class MatchReviewSwap(_Dto):
     created_at: datetime
 
 
+TimelineMetric = Literal[
+    "gold",
+    "current_gold",
+    "xp",
+    "level",
+    "cs",
+    "kills",
+    "deaths",
+    "assists",
+    "wards_placed",
+]
+
+
+class TimelineMetricPoint(_Dto):
+    time_seconds: float
+    value: int | None
+
+
+class TimelineParticipantSeries(_Dto):
+    participant_id: int
+    team_id: int | None
+    team_position: str | None
+    champion_id: int | None
+    is_user: bool
+    metrics: dict[TimelineMetric, list[TimelineMetricPoint]]
+
+
+class MatchTimelineAnalysis(_Dto):
+    duration_seconds: float
+    user: TimelineParticipantSeries | None
+    comparison_target: TimelineParticipantSeries | None
+    swap_direction: Literal["incoming", "outgoing"] | None
+    swap_accepted: bool | None
+    swap_partner_position: str | None
+    swap_partner_champion_id: int | None
+    unavailable_metrics: list[str]
+    notice: (
+        Literal[
+            "no_accepted_swap",
+            "swap_partner_unresolved",
+            "opponent_not_found",
+            "participant_mapping_unresolved",
+        ]
+        | None
+    ) = None
+
+
 class MatchReview(_Dto):
     match_id: int
     riot_match_id: str
@@ -239,6 +291,7 @@ class MatchReview(_Dto):
     teams: list[MatchReviewTeam]
     draft_picks: list[MatchReviewDraftPick]
     swap_requests: list[MatchReviewSwap]
+    timeline: MatchTimelineAnalysis | None = None
 
 
 class MatchPage(_Dto):

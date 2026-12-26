@@ -36,5 +36,8 @@ def create_collector(name: str, **kwargs: object) -> Collector:
         events = kwargs.get("events", ())
         return MockCollector(events)  # type: ignore[arg-type]
     if normalized == "lcu":
-        return LcuCollector(recovery_game_ids=kwargs.get("recovery_game_ids", ()))  # type: ignore[arg-type]
+        return LcuCollector(
+            recovery_game_ids=kwargs.get("recovery_game_ids", ()),  # type: ignore[arg-type]
+            timeline_game_ids=kwargs.get("timeline_game_ids", ()),  # type: ignore[arg-type]
+        )
     raise ValueError(f"unknown collector: {name!r}")

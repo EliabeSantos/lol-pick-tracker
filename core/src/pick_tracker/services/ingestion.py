@@ -22,6 +22,7 @@ from pick_tracker.database.models import (
     Match,
     MatchDraftPick,
     MatchReviewSnapshot,
+    MatchTimelineSnapshot,
     Player,
     SwapRequest,
     SwapRequestReview,
@@ -34,6 +35,7 @@ from pick_tracker.domain.events import (
     MatchDiscarded,
     MatchDiscovered,
     MatchReviewRecorded,
+    MatchTimelineRecorded,
     ReviewParticipant,
     SwapRequestDetected,
     SwapRequestResolved,
@@ -45,6 +47,7 @@ __all__ = [
     "EventIngestor",
     "backfill_stored_draft_pick_positions",
     "matches_missing_review_game_ids",
+    "matches_missing_timeline_game_ids",
     "matches_needing_recovery_game_ids",
     "purge_abandoned_lcu_matches",
     "purge_remake_matches",
@@ -115,6 +118,30 @@ def matches_missing_review_game_ids(session: Session, *, limit: int = 20) -> lis
                 Match.player_win.is_not(None),
                 Match.duration_seconds.is_not(None),
             ),
+        )
+        .order_by(Match.started_at.desc().nullslast(), Match.id.desc())
+        .limit(limit)
+    ).all()
+    game_ids: list[str] = []
+    for riot_match_id in rows:
+        game_id = riot_match_id[4:].strip()
+        if game_id and game_id not in game_ids:
+            game_ids.append(game_id)
+    return game_ids
+
+
+def matches_missing_timeline_game_ids(session: Session, *, limit: int = 20) -> list[str]:
+    """LCU game IDs of reviewed matches whose timeline was not captured yet.
+
+    Allows the collector to backfill stored reviews after an update/restart
+    without changing the separate review-recovery queue.
+    """
+    rows = session.scalars(
+        select(Match.riot_match_id)
+        .where(
+            Match.riot_match_id.like("LCU-%"),
+            Match.review.has(),
+            ~Match.timeline.has(),
         )
         .order_by(Match.started_at.desc().nullslast(), Match.id.desc())
         .limit(limit)
@@ -338,6 +365,8 @@ class EventIngestor:
                 self._match_discarded(event)
             case MatchReviewRecorded():
                 self._match_reviewed(event)
+            case MatchTimelineRecorded():
+                self._match_timeline_recorded(event)
             case DraftPicksRecorded():
                 self._draft_picks_recorded(event)
             case SwapRequestDetected():
@@ -492,6 +521,15 @@ class EventIngestor:
                 )
             else:
                 existing.win = participant.win
+
+    def _match_timeline_recorded(self, event: MatchTimelineRecorded) -> None:
+        match = self._get_or_create_match(event.riot_match_id)
+        snapshot = match.timeline
+        if snapshot is None:
+            snapshot = MatchTimelineSnapshot(match=match, frames=[])
+            self._session.add(snapshot)
+        snapshot.frames = [frame.model_dump(mode="json") for frame in event.frames]
+        snapshot.captured_at = utc_now()
 
     def _backfill_swap_champions(
         self,

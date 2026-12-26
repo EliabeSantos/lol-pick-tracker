@@ -6,7 +6,13 @@ from pick_tracker.database.models import (
     LanePerformance,
     MatchDraftPick,
     MatchReviewSnapshot,
+    MatchTimelineSnapshot,
     SwapRequestReview,
+)
+from pick_tracker.domain.events import (
+    TimelineEvent,
+    TimelineFrame,
+    TimelineParticipantFrame,
 )
 from pick_tracker.ipc.payloads import MatchesListPayload
 from pick_tracker.services.matches import MatchService
@@ -325,3 +331,447 @@ class TestPositionFilter:
         assert page.items == []
         assert page.total == 0
         assert page.notice is None
+
+
+class TestTimelineAnalysis:
+    @staticmethod
+    def _participant(
+        participant_id: int | None,
+        team_id: int,
+        position: str,
+        champion_id: int,
+        *,
+        is_user: bool = False,
+        gold_earned: int = 0,
+        cs: int = 0,
+        win: bool = True,
+    ) -> dict[str, object]:
+        return {
+            "participant_id": participant_id,
+            "team_id": team_id,
+            "team_position": position,
+            "champion_id": champion_id,
+            "is_user": is_user,
+            "kills": 0,
+            "deaths": 0,
+            "assists": 0,
+            "cs": cs,
+            "gold_earned": gold_earned,
+            "damage_to_champions": 0,
+            "vision_score": 0,
+            "wards_placed": 0,
+            "items": [],
+            "win": win,
+        }
+
+    @staticmethod
+    def _frames() -> list[dict[str, object]]:
+        frames = [
+            TimelineFrame(
+                timestamp_ms=60_000,
+                participants=[
+                    TimelineParticipantFrame(
+                        participant_id=4,
+                        total_gold=2500,
+                        current_gold=200,
+                        xp=1800,
+                        level=4,
+                        minions_killed=20,
+                        jungle_minions_killed=2,
+                    ),
+                    TimelineParticipantFrame(
+                        participant_id=7,
+                        total_gold=2400,
+                        xp=1700,
+                        level=4,
+                        minions_killed=18,
+                        jungle_minions_killed=0,
+                    ),
+                ],
+                events=[
+                    TimelineEvent(
+                        timestamp_ms=40_000,
+                        type="CHAMPION_KILL",
+                        killer_id=2,
+                        victim_id=7,
+                        assisting_ids=[4],
+                    ),
+                    TimelineEvent(
+                        timestamp_ms=45_000,
+                        type="CHAMPION_KILL",
+                        killer_id=4,
+                        victim_id=7,
+                    ),
+                    TimelineEvent(
+                        timestamp_ms=50_000,
+                        type="CHAMPION_KILL",
+                        killer_id=7,
+                        victim_id=4,
+                    ),
+                    TimelineEvent(
+                        timestamp_ms=55_000,
+                        type="WARD_PLACED",
+                        participant_id=4,
+                    ),
+                ],
+            ),
+            TimelineFrame(
+                timestamp_ms=120_000,
+                participants=[
+                    TimelineParticipantFrame(
+                        participant_id=4,
+                        total_gold=5000,
+                        xp=3600,
+                        level=6,
+                        minions_killed=42,
+                        jungle_minions_killed=4,
+                    ),
+                    TimelineParticipantFrame(
+                        participant_id=7,
+                        total_gold=4900,
+                        xp=3500,
+                        level=6,
+                        minions_killed=39,
+                        jungle_minions_killed=0,
+                    ),
+                ],
+                events=[
+                    TimelineEvent(
+                        timestamp_ms=70_000,
+                        type="WARD_PLACED",
+                        participant_id=7,
+                    ),
+                ],
+            ),
+        ]
+        return [frame.model_dump(mode="json") for frame in frames]
+
+    def _accepted_match(self, session, *, direction: str = "incoming"):
+        match = make_match(session, f"LCU-timeline-{direction}", player_win=True)
+        add_swap(
+            session,
+            match,
+            accepted=True,
+            requester_position="TOP" if direction == "incoming" else "SUPPORT",
+            opponent_champion_id=10,
+        ).review = SwapRequestReview(
+            request_direction=direction,
+            user_position="SUPPORT",
+        )
+        participants = [
+            self._participant(2, 200, "TOP", 10),
+            self._participant(4, 200, "SUPPORT", 43, is_user=True),
+            self._participant(7, 100, "TOP", 103, win=False),
+            self._participant(8, 100, "SUPPORT", 111, win=False),
+        ]
+        session.add(
+            MatchReviewSnapshot(
+                match_id=match.id,
+                user_champion_id=43,
+                user_position="SUPPORT",
+                user_team_id=200,
+                participants=participants,
+                teams=[],
+            )
+        )
+        session.add(MatchTimelineSnapshot(match_id=match.id, frames=self._frames()))
+        session.flush()
+        return match
+
+    def test_incoming_swap_compares_user_with_enemy_of_partner_lane(self, session):
+        match = self._accepted_match(session)
+
+        timeline = _service(session).review(match.id).timeline
+
+        assert timeline is not None
+        assert timeline.swap_direction == "incoming"
+        assert timeline.swap_partner_position == "TOP"
+        assert timeline.swap_partner_champion_id == 10
+        assert timeline.duration_seconds == 120.0
+        assert timeline.notice is None
+        assert timeline.unavailable_metrics == [
+            "damage_to_champions",
+            "vision_score",
+            "items",
+        ]
+
+        user = timeline.user
+        target = timeline.comparison_target
+        assert user is not None and target is not None
+        assert (user.participant_id, user.champion_id, user.team_position) == (4, 43, "SUPPORT")
+        assert (target.participant_id, target.champion_id, target.team_position) == (
+            7,
+            103,
+            "TOP",
+        )
+
+        assert [p.time_seconds for p in user.metrics["gold"]] == [60.0, 120.0]
+        assert [p.value for p in user.metrics["gold"]] == [2500, 5000]
+        assert [p.value for p in user.metrics["current_gold"]] == [200, None]
+        assert [p.value for p in user.metrics["xp"]] == [1800, 3600]
+        assert [p.value for p in user.metrics["level"]] == [4, 6]
+        assert [p.value for p in user.metrics["cs"]] == [22, 46]
+        assert [p.value for p in user.metrics["kills"]] == [1, 1]
+        assert [p.value for p in user.metrics["deaths"]] == [1, 1]
+        assert [p.value for p in user.metrics["assists"]] == [1, 1]
+        assert [p.value for p in user.metrics["wards_placed"]] == [1, 1]
+
+        assert [p.value for p in target.metrics["gold"]] == [2400, 4900]
+        assert [p.value for p in target.metrics["cs"]] == [18, 39]
+        assert [p.value for p in target.metrics["kills"]] == [1, 1]
+        assert [p.value for p in target.metrics["deaths"]] == [2, 2]
+        assert [p.value for p in target.metrics["assists"]] == [0, 0]
+        assert [p.value for p in target.metrics["wards_placed"]] == [0, 1]
+
+    def test_outgoing_swap_resolves_partner_by_counterpart_champion(self, session):
+        match = self._accepted_match(session, direction="outgoing")
+
+        timeline = _service(session).review(match.id).timeline
+
+        assert timeline is not None
+        assert timeline.swap_direction == "outgoing"
+        assert timeline.swap_partner_position == "TOP"
+        assert timeline.swap_partner_champion_id == 10
+        assert timeline.comparison_target is not None
+        assert timeline.comparison_target.participant_id == 7
+        assert timeline.comparison_target.champion_id == 103
+        assert timeline.notice is None
+
+    def test_legacy_snapshot_maps_participants_by_unique_final_totals(self, session):
+        match = make_match(session, "LCU-legacy-timeline", player_win=True)
+        add_swap(
+            session,
+            match,
+            accepted=True,
+            requester_position="TOP",
+            opponent_champion_id=10,
+        ).review = SwapRequestReview(request_direction="incoming", user_position="SUPPORT")
+        session.add(
+            MatchReviewSnapshot(
+                match_id=match.id,
+                user_team_id=200,
+                participants=[
+                    self._participant(None, 200, "TOP", 10, gold_earned=4200, cs=30),
+                    self._participant(
+                        None,
+                        200,
+                        "SUPPORT",
+                        43,
+                        is_user=True,
+                        gold_earned=5000,
+                        cs=46,
+                    ),
+                    self._participant(None, 100, "TOP", 103, gold_earned=4900, cs=39),
+                    self._participant(None, 100, "SUPPORT", 111, gold_earned=3000, cs=10),
+                ],
+                teams=[],
+            )
+        )
+        session.add(MatchTimelineSnapshot(match_id=match.id, frames=self._frames()))
+        session.flush()
+
+        timeline = _service(session).review(match.id).timeline
+
+        assert timeline is not None
+        assert timeline.notice is None
+        assert timeline.user is not None and timeline.user.participant_id == 4
+        assert timeline.comparison_target is not None
+        assert timeline.comparison_target.participant_id == 7
+        assert timeline.comparison_target.champion_id == 103
+
+    def test_ambiguous_legacy_totals_do_not_guess_participant_mapping(self, session):
+        match = make_match(session, "LCU-ambiguous-timeline", player_win=True)
+        add_swap(
+            session,
+            match,
+            accepted=True,
+            requester_position="TOP",
+            opponent_champion_id=10,
+        ).review = SwapRequestReview(request_direction="incoming", user_position="SUPPORT")
+        # Both final-frame participants have identical gold/CS totals, so the
+        # EOG snapshot's missing participantId cannot be resolved honestly.
+        session.add(
+            MatchReviewSnapshot(
+                match_id=match.id,
+                user_team_id=200,
+                participants=[
+                    self._participant(None, 200, "TOP", 10, gold_earned=4900, cs=39),
+                    self._participant(
+                        None,
+                        200,
+                        "SUPPORT",
+                        43,
+                        is_user=True,
+                        gold_earned=4900,
+                        cs=39,
+                    ),
+                    self._participant(None, 100, "TOP", 103, gold_earned=4900, cs=39),
+                    self._participant(None, 100, "SUPPORT", 111, gold_earned=4900, cs=39),
+                ],
+                teams=[],
+            )
+        )
+        frames = self._frames()
+        for index in (0, 1):
+            frames[1]["participants"][index]["total_gold"] = 4900  # type: ignore[index]
+            frames[1]["participants"][index]["minions_killed"] = 39  # type: ignore[index]
+            frames[1]["participants"][index]["jungle_minions_killed"] = 0  # type: ignore[index]
+        session.add(MatchTimelineSnapshot(match_id=match.id, frames=frames))
+        session.flush()
+
+        timeline = _service(session).review(match.id).timeline
+
+        assert timeline is not None
+        assert timeline.notice == "participant_mapping_unresolved"
+        assert timeline.user is None
+        assert timeline.comparison_target is None
+
+    def test_missing_timeline_fields_stay_null_in_series(self, session):
+        match = make_match(session, "LCU-missing-fields", player_win=True)
+        add_swap(
+            session,
+            match,
+            accepted=True,
+            requester_position="TOP",
+            opponent_champion_id=10,
+        ).review = SwapRequestReview(request_direction="incoming", user_position="SUPPORT")
+        session.add(
+            MatchReviewSnapshot(
+                match_id=match.id,
+                user_team_id=200,
+                participants=[
+                    self._participant(2, 200, "TOP", 10),
+                    self._participant(4, 200, "SUPPORT", 43, is_user=True),
+                    self._participant(7, 100, "TOP", 103, win=False),
+                    self._participant(8, 100, "SUPPORT", 111, win=False),
+                ],
+                teams=[],
+            )
+        )
+        frames = [
+            TimelineFrame(
+                timestamp_ms=60_000,
+                participants=[
+                    TimelineParticipantFrame(
+                        participant_id=4,
+                        total_gold=1000,
+                        minions_killed=10,
+                        jungle_minions_killed=2,
+                    ),
+                    TimelineParticipantFrame(participant_id=7, total_gold=900),
+                ],
+            ),
+            TimelineFrame(
+                timestamp_ms=120_000,
+                participants=[
+                    # CS components present but XP/level unavailable.
+                    TimelineParticipantFrame(
+                        participant_id=4,
+                        minions_killed=25,
+                        jungle_minions_killed=0,
+                    ),
+                ],
+            ),
+        ]
+        session.add(
+            MatchTimelineSnapshot(
+                match_id=match.id,
+                frames=[frame.model_dump(mode="json") for frame in frames],
+            )
+        )
+        session.flush()
+
+        timeline = _service(session).review(match.id).timeline
+
+        assert timeline is not None
+        assert timeline.user is not None and timeline.comparison_target is not None
+        user = timeline.user
+        assert [p.value for p in user.metrics["gold"]] == [1000, None]
+        assert [p.value for p in user.metrics["xp"]] == [None, None]
+        assert [p.value for p in user.metrics["level"]] == [None, None]
+        assert [p.value for p in user.metrics["cs"]] == [12, 25]
+        # K/D/A counters stay cumulative even when gold/XP are missing.
+        assert [p.value for p in user.metrics["kills"]] == [0, 0]
+        target = timeline.comparison_target
+        assert [p.value for p in target.metrics["gold"]] == [900, None]
+        assert [p.value for p in target.metrics["cs"]] == [None, None]
+
+    def test_no_accepted_swap_notice_without_charts_target(self, session):
+        match = make_match(session, "LCU-no-swap-timeline", player_win=True)
+        add_swap(session, match, accepted=False, requester_position="TOP")
+        session.add(
+            MatchReviewSnapshot(
+                match_id=match.id,
+                user_team_id=200,
+                participants=[
+                    self._participant(4, 200, "SUPPORT", 43, is_user=True),
+                    self._participant(8, 100, "SUPPORT", 111, win=False),
+                ],
+                teams=[],
+            )
+        )
+        session.add(MatchTimelineSnapshot(match_id=match.id, frames=self._frames()))
+        session.flush()
+
+        timeline = _service(session).review(match.id).timeline
+
+        assert timeline is not None
+        assert timeline.notice == "no_accepted_swap"
+        assert timeline.comparison_target is None
+        assert timeline.user is not None
+
+    def test_unresolved_partner_and_missing_opponent_notices(self, session):
+        match = make_match(session, "LCU-missing-partner", player_win=True)
+        add_swap(
+            session,
+            match,
+            accepted=True,
+            requester_position="TOP",
+            opponent_champion_id=10,
+        ).review = SwapRequestReview(request_direction="incoming", user_position="SUPPORT")
+        session.add(
+            MatchReviewSnapshot(
+                match_id=match.id,
+                user_team_id=200,
+                participants=[
+                    self._participant(4, 200, "SUPPORT", 43, is_user=True),
+                    self._participant(8, 100, "SUPPORT", 111, win=False),
+                ],
+                teams=[],
+            )
+        )
+        session.add(MatchTimelineSnapshot(match_id=match.id, frames=self._frames()))
+        session.flush()
+
+        timeline = _service(session).review(match.id).timeline
+        assert timeline is not None
+        assert timeline.notice == "swap_partner_unresolved"
+        assert timeline.comparison_target is None
+
+        # Add the partner in TOP, but no enemy TOP exists.
+        snapshot = session.query(MatchReviewSnapshot).filter_by(match_id=match.id).one()
+        snapshot.participants = [
+            self._participant(2, 200, "TOP", 10),
+            self._participant(4, 200, "SUPPORT", 43, is_user=True),
+            self._participant(8, 100, "SUPPORT", 111, win=False),
+        ]
+        session.flush()
+
+        timeline = _service(session).review(match.id).timeline
+        assert timeline is not None
+        assert timeline.notice == "opponent_not_found"
+        assert timeline.comparison_target is None
+        assert timeline.user is not None
+
+    def test_match_without_timeline_snapshot_returns_none(self, session):
+        match = make_match(session, "LCU-no-timeline", player_win=True)
+        session.add(
+            MatchReviewSnapshot(
+                match_id=match.id,
+                participants=[self._participant(4, 200, "SUPPORT", 43, is_user=True)],
+                teams=[],
+            )
+        )
+        session.flush()
+
+        assert _service(session).review(match.id).timeline is None

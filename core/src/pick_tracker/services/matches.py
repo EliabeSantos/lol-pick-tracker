@@ -5,10 +5,12 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from pydantic import ValidationError
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from pick_tracker.database.models import Match, Player, SwapRequest
+from pick_tracker.domain.events import TimelineFrame
 from pick_tracker.domain.positions import normalize_position
 from pick_tracker.ipc.payloads import MatchesListPayload
 from pick_tracker.services.dto import (
@@ -19,8 +21,11 @@ from pick_tracker.services.dto import (
     MatchReviewSwap,
     MatchReviewTeam,
     MatchSummary,
+    MatchTimelineAnalysis,
     RecentMatch,
     SwapStatus,
+    TimelineMetricPoint,
+    TimelineParticipantSeries,
 )
 
 __all__ = ["MatchService"]
@@ -81,6 +86,231 @@ def _derive_swap_status(
     if row_has_any:
         return "pending"
     return "none"
+
+
+_UNAVAILABLE_TIMELINE_METRICS = ["damage_to_champions", "vision_score", "items"]
+
+
+def _non_negative_or_none(value: object) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return None
+    return value
+
+
+def _parse_timeline_frames(raw_frames: object) -> list[TimelineFrame]:
+    if not isinstance(raw_frames, list):
+        return []
+    frames: list[TimelineFrame] = []
+    for row in raw_frames:
+        if not isinstance(row, dict):
+            continue
+        try:
+            frames.append(TimelineFrame.model_validate(row))
+        except ValidationError:
+            continue
+    frames.sort(key=lambda frame: frame.timestamp_ms)
+    return frames
+
+
+def _timeline_duration_seconds(frames: list[TimelineFrame]) -> float:
+    timestamps = [frame.timestamp_ms for frame in frames]
+    timestamps.extend(event.timestamp_ms for frame in frames for event in frame.events)
+    return round(max(timestamps, default=0) / 1000, 3)
+
+
+def _map_participants_to_timeline(
+    participants: list[dict[str, object]], frames: list[TimelineFrame]
+) -> dict[int, int]:
+    """Join stored review rows to timeline participant IDs.
+
+    New snapshots carry ``participant_id`` directly. Legacy snapshots built
+    before that field existed are matched only when the post-game gold/CS
+    totals identify exactly one participant in the final timeline frame;
+    ambiguous rows stay unmapped instead of being guessed.
+    """
+    timeline_ids = {
+        participant.participant_id for frame in frames for participant in frame.participants
+    }
+    mapping: dict[int, int] = {}
+    used: set[int] = set()
+    unresolved: list[int] = []
+    for index, row in enumerate(participants):
+        participant_id = _positive_or_none(row.get("participant_id"))
+        if (
+            participant_id is not None
+            and participant_id in timeline_ids
+            and participant_id not in used
+        ):
+            mapping[index] = participant_id
+            used.add(participant_id)
+        else:
+            unresolved.append(index)
+    if not unresolved or not frames:
+        return mapping
+
+    final_participants = {p.participant_id: p for p in frames[-1].participants}
+    for index in unresolved:
+        row = participants[index]
+        gold_earned = _positive_or_none(row.get("gold_earned"))
+        cs = _non_negative_or_none(row.get("cs"))
+        if gold_earned is None or cs is None:
+            continue
+        candidates: list[int] = []
+        for participant_id in sorted(timeline_ids - used):
+            frame_participant = final_participants.get(participant_id)
+            if frame_participant is None or frame_participant.total_gold is None:
+                continue
+            if (
+                frame_participant.minions_killed is None
+                or frame_participant.jungle_minions_killed is None
+            ):
+                continue
+            if (
+                frame_participant.total_gold == gold_earned
+                and frame_participant.minions_killed + frame_participant.jungle_minions_killed == cs
+            ):
+                candidates.append(participant_id)
+        if len(candidates) == 1 and candidates[0] not in used:
+            mapping[index] = candidates[0]
+            used.add(candidates[0])
+    return mapping
+
+
+def _timeline_metrics(
+    frames: list[TimelineFrame], participant_id: int
+) -> dict[str, list[TimelineMetricPoint]]:
+    events = sorted(
+        (event for frame in frames for event in frame.events),
+        key=lambda event: event.timestamp_ms,
+    )
+    counters = {"kills": 0, "deaths": 0, "assists": 0, "wards_placed": 0}
+    metrics: dict[str, list[TimelineMetricPoint]] = {
+        "gold": [],
+        "current_gold": [],
+        "xp": [],
+        "level": [],
+        "cs": [],
+        "kills": [],
+        "deaths": [],
+        "assists": [],
+        "wards_placed": [],
+    }
+    event_index = 0
+    for frame in frames:
+        while event_index < len(events) and events[event_index].timestamp_ms <= frame.timestamp_ms:
+            event = events[event_index]
+            if event.type == "CHAMPION_KILL":
+                if event.killer_id == participant_id:
+                    counters["kills"] += 1
+                if event.victim_id == participant_id:
+                    counters["deaths"] += 1
+                if participant_id in event.assisting_ids:
+                    counters["assists"] += 1
+            elif event.type == "WARD_PLACED" and event.participant_id == participant_id:
+                counters["wards_placed"] += 1
+            event_index += 1
+
+        frame_participant = next(
+            (p for p in frame.participants if p.participant_id == participant_id), None
+        )
+        time_seconds = round(frame.timestamp_ms / 1000, 3)
+        cs: int | None = None
+        if (
+            frame_participant is not None
+            and frame_participant.minions_killed is not None
+            and frame_participant.jungle_minions_killed is not None
+        ):
+            cs = frame_participant.minions_killed + frame_participant.jungle_minions_killed
+        values = {
+            "gold": frame_participant.total_gold if frame_participant is not None else None,
+            "current_gold": (
+                frame_participant.current_gold if frame_participant is not None else None
+            ),
+            "xp": frame_participant.xp if frame_participant is not None else None,
+            "level": frame_participant.level if frame_participant is not None else None,
+            "cs": cs,
+            "kills": counters["kills"],
+            "deaths": counters["deaths"],
+            "assists": counters["assists"],
+            "wards_placed": counters["wards_placed"],
+        }
+        for metric, value in values.items():
+            metrics[metric].append(TimelineMetricPoint(time_seconds=time_seconds, value=value))
+    return metrics
+
+
+def _build_timeline_series(
+    row: dict[str, object], participant_id: int, frames: list[TimelineFrame]
+) -> TimelineParticipantSeries:
+    return TimelineParticipantSeries(
+        participant_id=participant_id,
+        team_id=_integer_or_none(row.get("team_id")),
+        team_position=normalize_position(row.get("team_position")),
+        champion_id=_positive_or_none(row.get("champion_id")),
+        is_user=row.get("is_user") is True,
+        metrics=_timeline_metrics(frames, participant_id),
+    )
+
+
+def _integer_or_none(value: object) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
+def _most_recent_accepted_swap(match: Match) -> SwapRequest | None:
+    accepted = [request for request in match.swap_requests if request.accepted is True]
+    if not accepted:
+        return None
+    return max(accepted, key=lambda request: request.id or 0)
+
+
+def _resolve_swap_partner(
+    participants: list[dict[str, object]],
+    user_row: dict[str, object],
+    swap: SwapRequest,
+) -> dict[str, object] | None:
+    """Find the teammate who swapped with the user.
+
+    Incoming requests name the requester's position directly. Outgoing
+    requests identify the counterpart by their authoritative post-game
+    champion, because the requester was the user themselves.
+    """
+    user_team_id = user_row.get("team_id")
+    if user_team_id is None:
+        return None
+    teammates = [
+        row
+        for row in participants
+        if row.get("is_user") is not True and row.get("team_id") == user_team_id
+    ]
+    direction = swap.review.request_direction if swap.review is not None else None
+    requester_position = normalize_position(swap.requester_position)
+    counterpart_champion_id = _positive_or_none(swap.opponent_champion_id)
+
+    if direction in {"incoming", None} and requester_position is not None:
+        user_position = normalize_position(user_row.get("team_position"))
+        if direction == "incoming" or requester_position != user_position:
+            partner = next(
+                (
+                    row
+                    for row in teammates
+                    if normalize_position(row.get("team_position")) == requester_position
+                ),
+                None,
+            )
+            if partner is not None:
+                return partner
+    if counterpart_champion_id is not None:
+        return next(
+            (
+                row
+                for row in teammates
+                if _positive_or_none(row.get("champion_id")) == counterpart_champion_id
+            ),
+            None,
+        )
+    return None
 
 
 class MatchService:
@@ -243,6 +473,98 @@ class MatchService:
                 )
             ],
             swap_requests=swaps,
+            timeline=self._timeline_analysis(
+                match,
+                [row for row in participants if isinstance(row, dict)],
+            ),
+        )
+
+    def _timeline_analysis(
+        self,
+        match: Match,
+        participants: list[dict[str, object]],
+    ) -> MatchTimelineAnalysis | None:
+        timeline = match.timeline
+        if timeline is None:
+            return None
+        frames = _parse_timeline_frames(timeline.frames)
+        if not frames:
+            return None
+
+        mapping = _map_participants_to_timeline(participants, frames)
+        user_index = next(
+            (index for index, row in enumerate(participants) if row.get("is_user") is True),
+            None,
+        )
+        user_row = participants[user_index] if user_index is not None else None
+        user_participant_id = mapping.get(user_index) if user_index is not None else None
+        user_series = (
+            _build_timeline_series(user_row, user_participant_id, frames)
+            if user_row is not None and user_participant_id is not None
+            else None
+        )
+
+        notice: str | None = None
+        target_series: TimelineParticipantSeries | None = None
+        swap = _most_recent_accepted_swap(match)
+        partner: dict[str, object] | None = None
+        direction: str | None = None
+        if swap is None:
+            notice = "no_accepted_swap"
+        else:
+            direction = swap.review.request_direction if swap.review is not None else None
+            if user_row is None:
+                notice = "participant_mapping_unresolved"
+            else:
+                partner = _resolve_swap_partner(participants, user_row, swap)
+                partner_position = (
+                    normalize_position(partner.get("team_position"))
+                    if partner is not None
+                    else None
+                )
+                if partner is None or partner_position is None or user_row.get("team_id") is None:
+                    notice = "swap_partner_unresolved"
+                else:
+                    target_index = next(
+                        (
+                            index
+                            for index, row in enumerate(participants)
+                            if row is not partner
+                            and row.get("team_id") is not None
+                            and row.get("team_id") != user_row.get("team_id")
+                            and normalize_position(row.get("team_position")) == partner_position
+                        ),
+                        None,
+                    )
+                    if target_index is None:
+                        notice = "opponent_not_found"
+                    else:
+                        target_participant_id = mapping.get(target_index)
+                        if target_participant_id is None:
+                            notice = "participant_mapping_unresolved"
+                        else:
+                            target_series = _build_timeline_series(
+                                participants[target_index], target_participant_id, frames
+                            )
+        if user_series is None and notice is None:
+            notice = "participant_mapping_unresolved"
+
+        return MatchTimelineAnalysis(
+            duration_seconds=_timeline_duration_seconds(frames),
+            user=user_series,
+            comparison_target=target_series,
+            swap_direction=(
+                direction if direction in {"incoming", "outgoing"} else None  # type: ignore[arg-type]
+            ),
+            swap_accepted=swap.accepted if swap is not None else None,
+            swap_partner_position=(
+                normalize_position(partner.get("team_position")) if partner is not None else None
+            ),
+            swap_partner_champion_id=(
+                _positive_or_none(partner.get("champion_id")) if partner is not None else None
+            ),
+            unavailable_metrics=list(_UNAVAILABLE_TIMELINE_METRICS),
+            notice=notice,  # type: ignore[arg-type]
         )
 
     def recent_matches(self, limit: int = 5) -> list[RecentMatch]:

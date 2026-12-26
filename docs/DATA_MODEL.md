@@ -72,6 +72,27 @@ the LCU marks them simultaneous. Post-game participant data fills
 Indexes: `ix_swap_requests_match_id`, `ix_swap_requests_accepted`,
 `ix_swap_requests_requester_position`.
 
+### `match_timeline_snapshots`
+
+One row per finished match whose local LCU timeline was captured
+(`GET /lol-match-history/v1/game-timelines/{gameId}`). Stored separately
+from `match_review_snapshots` so existing databases gain timeline support by
+creating a new table only (no in-place migration). `frames` is a JSON list of
+normalised timeline frames (timestamp in milliseconds, per-participant
+cumulative gold/XP/level/CS, and `CHAMPION_KILL`/`WARD_PLACED` events). Metric
+progression is derived when read; only fields actually exposed by the timeline
+are charted. Damage to champions, vision score and items are not in the LCU
+timeline and stay unavailable rather than being inferred. Participant IDs are
+joined to the post-game scoreboard through `match_review_snapshots` rows'
+`participant_id` (or, for legacy/EOG snapshots without it, only when unique
+final gold/CS totals resolve the mapping).
+
+| Column | Type | Null | Notes |
+| --- | --- | --- | --- |
+| `match_id` | INTEGER PK, FK → `matches.id` | no | `ON DELETE CASCADE` |
+| `frames` | JSON | no | normalised LCU frames; default `[]` |
+| `captured_at` | UTCDateTime | no | default now (UTC) |
+
 ### `players`
 
 | Column | Type | Null | Notes |
@@ -105,6 +126,8 @@ Match 1 ── * SwapRequest     (cascade delete-orphan, lazy="selectin")
 Match 1 ── * MatchDraftPick  (cascade delete-orphan, lazy="selectin")
 Match 1 ── * Player
 Match 1 ── * LanePerformance
+Match 1 ── 1 MatchReviewSnapshot
+Match 1 ── 1 MatchTimelineSnapshot (cascade delete-orphan, lazy="selectin")
 ```
 
 Deleting a match removes its children (ORM cascade + SQL `ON DELETE CASCADE`

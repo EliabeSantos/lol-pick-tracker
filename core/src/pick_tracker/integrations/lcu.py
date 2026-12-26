@@ -244,6 +244,10 @@ class LcuClient(Protocol):
         """Return one complete match-history entry by its game ID."""
         ...
 
+    def game_timeline(self, game_id: str) -> dict[str, object]:
+        """Return the timeline frames for one finished game, when exposed."""
+        ...
+
     def pick_order_swaps(self) -> list[dict[str, object]]:
         """Return the current pick-order swap contracts, or an empty list."""
         ...
@@ -271,6 +275,9 @@ class UnavailableLcuClient:
         raise IntegrationUnavailable("League client is unavailable")
 
     def match_details(self, _game_id: str) -> dict[str, object]:
+        raise IntegrationUnavailable("League client is unavailable")
+
+    def game_timeline(self, _game_id: str) -> dict[str, object]:
         raise IntegrationUnavailable("League client is unavailable")
 
     def pick_order_swaps(self) -> list[dict[str, object]]:
@@ -355,6 +362,13 @@ class LocalLcuClient:
         # a game; the single-game endpoint carries the full scoreboard once
         # the client has processed it.
         value = self.get(f"/lol-match-history/v1/games/{quote(str(game_id), safe='')}")
+        return value if isinstance(value, dict) else {}
+
+    def game_timeline(self, game_id: str) -> dict[str, object]:
+        # Per-minute participant frames plus CHAMPION_KILL/WARD_PLACED events.
+        # The endpoint is game-scoped and returns 404 until the client has
+        # written the timeline; the collector retries while recovery is open.
+        value = self.get(f"/lol-match-history/v1/game-timelines/{quote(str(game_id), safe='')}")
         return value if isinstance(value, dict) else {}
 
     def pick_order_swaps(self) -> list[dict[str, object]]:

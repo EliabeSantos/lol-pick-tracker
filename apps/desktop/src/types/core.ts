@@ -56,6 +56,7 @@ export interface RecentMatch {
 }
 
 export interface MatchReviewParticipant {
+  participant_id: number | null
   team_id: number | null
   team_position: string | null
   champion_id: number | null
@@ -107,6 +108,49 @@ export interface MatchReviewSwap {
   created_at: string
 }
 
+export type TimelineMetric =
+  | 'gold'
+  | 'current_gold'
+  | 'xp'
+  | 'level'
+  | 'cs'
+  | 'kills'
+  | 'deaths'
+  | 'assists'
+  | 'wards_placed'
+
+export interface TimelineMetricPoint {
+  time_seconds: number
+  value: number | null
+}
+
+export interface TimelineParticipantSeries {
+  participant_id: number
+  team_id: number | null
+  team_position: string | null
+  champion_id: number | null
+  is_user: boolean
+  metrics: Record<TimelineMetric, TimelineMetricPoint[]>
+}
+
+export type TimelineNotice =
+  | 'no_accepted_swap'
+  | 'swap_partner_unresolved'
+  | 'opponent_not_found'
+  | 'participant_mapping_unresolved'
+
+export interface MatchTimelineAnalysis {
+  duration_seconds: number
+  user: TimelineParticipantSeries | null
+  comparison_target: TimelineParticipantSeries | null
+  swap_direction: 'incoming' | 'outgoing' | null
+  swap_accepted: boolean | null
+  swap_partner_position: string | null
+  swap_partner_champion_id: number | null
+  unavailable_metrics: string[]
+  notice: TimelineNotice | null
+}
+
 export interface MatchReview {
   match_id: number
   riot_match_id: string
@@ -120,6 +164,7 @@ export interface MatchReview {
   teams: MatchReviewTeam[]
   draft_picks: MatchReviewDraftPick[]
   swap_requests: MatchReviewSwap[]
+  timeline: MatchTimelineAnalysis | null
 }
 
 export interface SwapStats {

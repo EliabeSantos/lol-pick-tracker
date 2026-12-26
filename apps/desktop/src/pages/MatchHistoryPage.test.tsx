@@ -78,6 +78,7 @@ const SEEDED_REVIEW: MatchReview = {
       created_at: '2026-05-01T18:00:00+00:00',
     },
   ],
+  timeline: null,
   draft_picks: [
     {
       team_side: 'enemy',
@@ -112,6 +113,90 @@ const SEEDED_REVIEW: MatchReview = {
       final_position: 'SUPPORT',
     },
   ],
+}
+
+function reviewParticipant(
+  participantId: number,
+  teamId: number,
+  position: string,
+  championId: number,
+  isUser = false,
+) {
+  return {
+    participant_id: participantId,
+    team_id: teamId,
+    team_position: position,
+    champion_id: championId,
+    is_user: isUser,
+    kills: 2,
+    deaths: 1,
+    assists: 3,
+    cs: 150,
+    gold_earned: 9000,
+    damage_to_champions: 12000,
+    vision_score: 20,
+    wards_placed: 5,
+    items: [1001, 3040],
+    win: teamId === 200,
+  }
+}
+
+const metricPoints = (values: number[]) =>
+  values.map((value, index) => ({ time_seconds: (index + 1) * 600, value }))
+
+const REVIEW_WITH_TIMELINE: MatchReview = {
+  ...SEEDED_REVIEW,
+  participants: [
+    reviewParticipant(2, 200, 'TOP', 10),
+    reviewParticipant(4, 200, 'SUPPORT', 43, true),
+    reviewParticipant(7, 100, 'TOP', 103),
+    reviewParticipant(8, 100, 'SUPPORT', 111),
+  ],
+  timeline: {
+    duration_seconds: 1200,
+    user: {
+      participant_id: 4,
+      team_id: 200,
+      team_position: 'SUPPORT',
+      champion_id: 43,
+      is_user: true,
+      metrics: {
+        gold: metricPoints([2500, 5000]),
+        current_gold: metricPoints([200, 350]),
+        xp: metricPoints([1800, 3600]),
+        level: metricPoints([4, 6]),
+        cs: metricPoints([22, 46]),
+        kills: metricPoints([0, 2]),
+        deaths: metricPoints([1, 1]),
+        assists: metricPoints([1, 3]),
+        wards_placed: metricPoints([1, 2]),
+      },
+    },
+    comparison_target: {
+      participant_id: 7,
+      team_id: 100,
+      team_position: 'TOP',
+      champion_id: 103,
+      is_user: false,
+      metrics: {
+        gold: metricPoints([2400, 4900]),
+        current_gold: metricPoints([180, 300]),
+        xp: metricPoints([1700, 3500]),
+        level: metricPoints([4, 6]),
+        cs: metricPoints([18, 39]),
+        kills: metricPoints([1, 1]),
+        deaths: metricPoints([0, 2]),
+        assists: metricPoints([0, 0]),
+        wards_placed: metricPoints([0, 1]),
+      },
+    },
+    swap_direction: 'incoming',
+    swap_accepted: true,
+    swap_partner_position: 'TOP',
+    swap_partner_champion_id: 10,
+    unavailable_metrics: ['damage_to_champions', 'vision_score', 'items'],
+    notice: null,
+  },
 }
 
 beforeEach(() => {
@@ -172,6 +257,23 @@ describe('MatchHistoryPage', () => {
     expect(screen.getByText((_text, element) => element?.textContent === 'Pick 3 → 7')).toBeInTheDocument()
     expect(screen.getAllByText('Accepted')).toHaveLength(3)
     expect(screen.getByText('No post-game scoreboard was captured. Draft and swap data may still be available below.')).toBeInTheDocument()
+  })
+
+
+  it('renders timeline charts for the reviewed match comparison target', async () => {
+    const user = userEvent.setup()
+    mockedRequest.mockImplementation(async (method) => {
+      return (method === 'matches.list' ? SEEDED_PAGE : REVIEW_WITH_TIMELINE) as never
+    })
+    render(<MatchHistoryPage />)
+
+    const reviewButtons = await screen.findAllByRole('button', { name: 'Open review' })
+    await user.click(reviewButtons[0])
+
+    expect(await screen.findByRole('heading', { name: 'Swap timeline' })).toBeInTheDocument()
+    expect(screen.getByText('Compared enemy')).toBeInTheDocument()
+    expect(screen.getAllByRole('img')).toHaveLength(9)
+    expect(document.querySelectorAll('.timeline-chart')).toHaveLength(9)
   })
 
   it('re-queries when the swap filter changes', async () => {

@@ -21,10 +21,14 @@ __all__ = [
     "MatchDiscarded",
     "MatchDiscovered",
     "MatchReviewRecorded",
+    "MatchTimelineRecorded",
     "ReviewParticipant",
     "ReviewTeam",
     "SwapRequestDetected",
     "SwapRequestResolved",
+    "TimelineEvent",
+    "TimelineFrame",
+    "TimelineParticipantFrame",
     "utc_now",
 ]
 
@@ -74,6 +78,7 @@ class ReviewParticipant(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    participant_id: int | None = None
     team_id: int | None = None
     team_position: str | None = None
     champion_id: int | None = None
@@ -119,6 +124,52 @@ class MatchReviewRecorded(_Event):
     player_win: bool | None = None
     participants: list[ReviewParticipant] = Field(default_factory=list)
     teams: list[ReviewTeam] = Field(default_factory=list)
+
+
+class TimelineParticipantFrame(BaseModel):
+    """One participant's cumulative progression at a timeline frame."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    participant_id: int = Field(gt=0)
+    total_gold: int | None = Field(default=None, ge=0)
+    current_gold: int | None = Field(default=None, ge=0)
+    xp: int | None = Field(default=None, ge=0)
+    level: int | None = Field(default=None, ge=0)
+    minions_killed: int | None = Field(default=None, ge=0)
+    jungle_minions_killed: int | None = Field(default=None, ge=0)
+
+
+class TimelineEvent(BaseModel):
+    """Normalised timeline event relevant to cumulative statistics."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    timestamp_ms: int = Field(ge=0)
+    type: Literal["CHAMPION_KILL", "WARD_PLACED"]
+    participant_id: int | None = None
+    killer_id: int | None = None
+    victim_id: int | None = None
+    assisting_ids: list[int] = Field(default_factory=list)
+
+
+class TimelineFrame(BaseModel):
+    """A point in match time with participant frames and notable events."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    timestamp_ms: int = Field(ge=0)
+    participants: list[TimelineParticipantFrame] = Field(default_factory=list)
+    events: list[TimelineEvent] = Field(default_factory=list)
+
+
+class MatchTimelineRecorded(_Event):
+    """LCU match timeline frames captured for a finished match."""
+
+    type: Literal["match.timeline_recorded"]
+    riot_match_id: str
+    source: Literal["lcu"] = "lcu"
+    frames: list[TimelineFrame] = Field(min_length=1)
 
 
 class DraftPickSelection(BaseModel):
@@ -175,6 +226,7 @@ CoreEvent = Annotated[
     | MatchDiscarded
     | DraftPicksRecorded
     | MatchReviewRecorded
+    | MatchTimelineRecorded
     | SwapRequestDetected
     | SwapRequestResolved,
     Field(discriminator="type"),
