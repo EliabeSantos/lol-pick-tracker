@@ -279,13 +279,17 @@ jobs:
             if (-not $nsisBundle -or -not (Test-Path $signaturePath)) {
               throw "Signed NSIS installer and signature are required"
             }
+            # GitHub release asset URLs replace spaces in uploaded file names with dots.
+            # Use that canonical asset name so the updater does not receive a 404.
+            $releaseAssetName = $nsisBundle.Name -replace " ", "."
+            $updateAssetUrl = "https://github.com/$($env:REPOSITORY)/releases/download/$releaseTag/$releaseAssetName"
             $manifest = @{
               version = $config.version
               notes = "See the release notes for $releaseTag."
               platforms = @{
                 "windows-x86_64" = @{
                   signature = (Get-Content -LiteralPath $signaturePath -Raw).Trim()
-                  url = "https://github.com/$($env:REPOSITORY)/releases/download/$releaseTag/$($nsisBundle.Name)"
+                  url = $updateAssetUrl
                 }
               }
             } | ConvertTo-Json -Depth 5
@@ -305,3 +309,17 @@ jobs:
             }
           }
           if ($LASTEXITCODE -ne 0) { throw "Failed to publish release $releaseTag" }
+
+          if (-not $isBranchBuild) {
+            $assetAvailable = $false
+            for ($attempt = 1; $attempt -le 8; $attempt++) {
+              try {
+                $null = Invoke-WebRequest -Uri $updateAssetUrl -Method Head -MaximumRedirection 5 -TimeoutSec 30
+                $assetAvailable = $true
+                break
+              } catch {
+                if ($attempt -eq 8) { throw "Updater installer URL is not downloadable: $updateAssetUrl" }
+                Start-Sleep -Seconds 10
+              }
+            }
+          }
