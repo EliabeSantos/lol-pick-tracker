@@ -280,6 +280,8 @@ const english = {
   'update.available': 'Version {version} is ready to install.',
   'update.install': 'Install update',
   'update.installing': 'Installing update…',
+  'update.downloading': 'Downloading update: {percent}%',
+  'update.installFailed': 'Update failed: {error}',
 } as const
 
 export type TranslationKey = keyof typeof english
@@ -565,6 +567,8 @@ const portugueseBrazil: EnglishMessages = {
   'update.available': 'A versão {version} está pronta para instalar.',
   'update.install': 'Instalar atualização',
   'update.installing': 'Instalando atualização…',
+  'update.downloading': 'Baixando atualização: {percent}%',
+  'update.installFailed': 'Falha ao atualizar: {error}',
 }
 
 const browserLanguages = typeof navigator === 'undefined'

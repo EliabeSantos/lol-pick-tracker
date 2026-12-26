@@ -20,6 +20,8 @@ export default function App() {
   const [page, setPage] = useState<PageId>('overview')
   const [checkingUpdate, setCheckingUpdate] = useState(false)
   const [installingUpdate, setInstallingUpdate] = useState(false)
+  const [installProgress, setInstallProgress] = useState<number | null>(null)
+  const [updateError, setUpdateError] = useState<string | null>(null)
   const [update, setUpdate] = useState<Update | null>(null)
 
   useEffect(() => {
@@ -55,13 +57,31 @@ export default function App() {
 
   const installUpdate = async () => {
     if (!update) return
+    setUpdateError(null)
     setInstallingUpdate(true)
+    setInstallProgress(null)
+    let downloaded = 0
+    let contentLength = 0
     try {
-      await update.downloadAndInstall()
+      await update.downloadAndInstall((event) => {
+        if (event.event === 'Started') {
+          contentLength = event.data.contentLength ?? 0
+          setInstallProgress(contentLength > 0 ? 0 : null)
+        } else if (event.event === 'Progress') {
+          downloaded += event.data.chunkLength
+          if (contentLength > 0) {
+            setInstallProgress(Math.min(100, (downloaded / contentLength) * 100))
+          }
+        } else if (event.event === 'Finished') {
+          setInstallProgress(100)
+        }
+      })
       await relaunch()
     } catch (error) {
       console.error('Could not install app update:', error)
+      setUpdateError(error instanceof Error ? error.message : String(error))
       setInstallingUpdate(false)
+      setInstallProgress(null)
     }
   }
 
@@ -81,7 +101,21 @@ export default function App() {
           {checkingUpdate && <p className="updater-banner" role="status">{t('update.checking')}</p>}
           {update && !checkingUpdate && (
             <section className="updater-banner" aria-label={t('update.available', { version: update.version })}>
-              <span>{t('update.available', { version: update.version })}</span>
+              <div className="updater-banner__message">
+                <span>{t('update.available', { version: update.version })}</span>
+                {installingUpdate && (
+                  <span role="status">
+                    {installProgress === null
+                      ? t('update.installing')
+                      : t('update.downloading', { percent: Math.floor(installProgress) })}
+                  </span>
+                )}
+                {updateError && (
+                  <span className="updater-banner__error" role="alert">
+                    {t('update.installFailed', { error: updateError })}
+                  </span>
+                )}
+              </div>
               <button className="button button--primary" type="button" disabled={installingUpdate} onClick={installUpdate}>
                 {installingUpdate ? t('update.installing') : t('update.install')}
               </button>

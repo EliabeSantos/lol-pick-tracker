@@ -680,6 +680,18 @@ input[type='search']:focus {
   color: var(--text);
 }
 
+.updater-banner__message {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.updater-banner__error {
+  overflow-wrap: anywhere;
+  color: var(--negative);
+  font-size: 12px;
+}
+
 /* ---------- infinite scroll ---------------------------------------------- */
 
 .history-footer {
