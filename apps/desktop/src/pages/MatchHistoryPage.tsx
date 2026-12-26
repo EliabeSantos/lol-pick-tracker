@@ -5,6 +5,7 @@ import { formatDate, formatPosition, formatQueue, formatTeam, formatGameMode } f
 import { useGameData } from '../services/gameData'
 import Badge, { badgeLabel, type BadgeVariant } from '../components/Badge'
 import ChampionLabel from '../components/ChampionLabel'
+import SwapStatsCharts from "../components/SwapStatsCharts"
 import EmptyState from '../components/EmptyState'
 import ErrorState from '../components/ErrorState'
 import FilterBar, { DEFAULT_FILTERS, type HistoryFilters } from '../components/FilterBar'
@@ -198,6 +199,7 @@ function MatchReviewPanel({ matchId, onClose }: { matchId: number; onClose: () =
       {data.swap_requests.length ? <SwapRequestReview swaps={data.swap_requests} /> : null}
       {data.teams.length ? <TeamObjectiveSummary teams={data.teams} userTeamId={userTeamId} /> : null}
       {data.participants.length ? <Scoreboard participants={data.participants} userTeamId={userTeamId} /> : null}
+      {data.participants.length && data.swap_requests.length ? <SwapStatsCharts participants={data.participants} swapRequests={data.swap_requests} userTeamId={userTeamId} /> : null}
     </div>}
     </section>
   </dialog>
