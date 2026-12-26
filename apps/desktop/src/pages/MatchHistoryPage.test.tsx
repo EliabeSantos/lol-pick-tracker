@@ -462,7 +462,9 @@ describe('MatchHistoryPage', () => {
       'matches.list',
       expect.objectContaining({ swap_status: 'accepted', page: 1 }),
     )
-    expect(await screen.findByText('#77')).toBeInTheDocument()
+    // Champion labels resolve from asynchronously loaded game data, so assert
+    // the filtered match by its stable Riot match id instead of the raw champ id.
+    expect(await screen.findByTitle('EUW1-9999999999')).toBeInTheDocument()
     expect(screen.queryByTitle('EUW1-1234567890')).not.toBeInTheDocument()
     expect(screen.queryByTitle('EUW1-2222222222')).not.toBeInTheDocument()
     expect(screen.getByText('End of history · 1 match')).toBeInTheDocument()
