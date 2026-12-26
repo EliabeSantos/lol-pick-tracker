@@ -25,7 +25,12 @@ export default function App() {
   useEffect(() => {
     if (!isTauri()) return
     let cancelled = false
+    let checking = false
+    let lastCheckAt = 0
     const checkForUpdates = async () => {
+      if (cancelled || checking || Date.now() - lastCheckAt < 60_000) return
+      checking = true
+      lastCheckAt = Date.now()
       setCheckingUpdate(true)
       try {
         const result = await check()
@@ -33,12 +38,18 @@ export default function App() {
       } catch (error) {
         console.warn('Could not check for app updates:', error)
       } finally {
+        checking = false
         if (!cancelled) setCheckingUpdate(false)
       }
     }
-    checkForUpdates()
+    const refreshOnFocus = () => { void checkForUpdates() }
+    const interval = window.setInterval(() => { void checkForUpdates() }, 15 * 60_000)
+    window.addEventListener('focus', refreshOnFocus)
+    void checkForUpdates()
     return () => {
       cancelled = true
+      window.clearInterval(interval)
+      window.removeEventListener('focus', refreshOnFocus)
     }
   }, [])
 
