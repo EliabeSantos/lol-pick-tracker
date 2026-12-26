@@ -2,16 +2,18 @@ import { useCoreQuery } from '../hooks/useCoreQuery'
 import type {
   DraftStats,
   PositionStats,
+  SwapLanePickImpact,
+  SwapLaneMatchReport,
   SwapStats,
   TimingBreakdown,
 } from '../types/core'
-import { formatPercent, formatPosition } from '../utils/format'
+import { formatNumber, formatPercent, formatPosition } from '../utils/format'
 import ChampionLabel from '../components/ChampionLabel'
 import EmptyState from '../components/EmptyState'
 import ErrorState from '../components/ErrorState'
 import LoadingState from '../components/LoadingState'
 import StatCard from '../components/StatCard'
-import { t } from '../i18n'
+import { t, type TranslationKey } from '../i18n'
 
 interface RateRow {
   label: string
@@ -64,6 +66,70 @@ function TimingCell({ breakdown }: { breakdown: TimingBreakdown }) {
   )
 }
 
+function LaneImpactCell({ value, samples }: { value: number | null; samples: number }) {
+  if (value === null) return <span className="cell-placeholder">—</span>
+  const sign = value > 0 ? '+' : ''
+  const tone = value > 0 ? 'positive' : value < 0 ? 'negative' : 'neutral'
+  return (
+    <span className="lane-impact-cell">
+      <strong className={`lane-impact-cell__value lane-impact-cell__value--${tone}`}>
+        {sign}{formatNumber(value)}
+      </strong>
+      <small>{t('stats.impactSamples', { count: samples })}</small>
+    </span>
+  )
+}
+
+const SWAP_PICK_TIMING_KEYS: Record<SwapLanePickImpact['timing'], TranslationKey> = {
+  ally_after: 'stats.allyAfterEnemy',
+  same_phase: 'stats.samePhase',
+  ally_before: 'stats.allyBeforeEnemy',
+}
+
+function downloadLaneReport(rows: SwapLaneMatchReport[]) {
+  const headers = [
+    t('stats.reportDate'),
+    t('stats.reportMatchId'),
+    t('stats.reportQueue'),
+    t('stats.position'),
+    t('stats.reportAllyChampion'),
+    t('stats.reportEnemyChampion'),
+    t('stats.reportTiming'),
+    t('stats.reportAllyPickPhase'),
+    t('stats.reportEnemyPickPhase'),
+    t('stats.reportGameResult'),
+    t('stats.goldDiff15'),
+    t('stats.csDiff15'),
+    t('stats.xpDiff15'),
+  ]
+  const csvCell = (value: string | number | null) => `"${String(value ?? '').replace(/"/g, '""')}"`
+  const lines = [
+    headers,
+    ...rows.map((row) => [
+      row.started_at,
+      row.riot_match_id,
+      row.queue_id,
+      formatPosition(row.position),
+      row.ally_champion_id,
+      row.enemy_champion_id,
+      t(SWAP_PICK_TIMING_KEYS[row.timing]),
+      row.ally_pick_phase,
+      row.enemy_pick_phase,
+      t(row.player_win ? 'common.win' : 'common.loss'),
+      row.gold_diff_15,
+      row.cs_diff_15,
+      row.xp_diff_15,
+    ]),
+  ].map((line) => line.map(csvCell).join(',')).join('\r\n')
+
+  const url = URL.createObjectURL(new Blob([`\uFEFF${lines}`], { type: 'text/csv;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'lol-pick-tracker-lane-pick-impact.csv'
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 0)
+}
+
 function DraftStatistics({ draft }: { draft: DraftStats }) {
   const timingGames =
     draft.timing_overall.before.games +
@@ -73,6 +139,7 @@ function DraftStatistics({ draft }: { draft: DraftStats }) {
     draft.position_win_rates.length === 0 &&
     draft.pick_order_stats.length === 0 &&
     timingGames === 0 &&
+    draft.swap_lane_pick_impact.length === 0 &&
     draft.champion_win_rates.length === 0
 
   if (isEmpty) {
@@ -190,6 +257,46 @@ function DraftStatistics({ draft }: { draft: DraftStats }) {
             </div>
           ) : null}
           <p className="panel__note">{t('stats.pickTimingNote')}</p>
+        </section>
+      ) : null}
+
+      {draft.swap_lane_pick_impact.length > 0 ? (
+        <section className="panel" aria-label={t('stats.swapLaneImpact')}>
+          <div className="lane-impact-heading">
+            <h2 className="panel__title">{t('stats.swapLaneImpact')}</h2>
+            <button className="button button--ghost" type="button" onClick={() => downloadLaneReport(draft.swap_lane_matches)}>
+              {t('stats.exportLaneReport')}
+            </button>
+          </div>
+          <p className="panel__note">{t('stats.swapLaneImpactNote')}</p>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">{t('stats.position')}</th>
+                  <th scope="col">{t('stats.swapPickTiming')}</th>
+                  <th scope="col">{t('stats.games')}</th>
+                  <th scope="col">{t('stats.winRate')}</th>
+                  <th scope="col">{t('stats.goldDiff15')}</th>
+                  <th scope="col">{t('stats.csDiff15')}</th>
+                  <th scope="col">{t('stats.xpDiff15')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {draft.swap_lane_pick_impact.map((item) => (
+                  <tr key={`${item.position}-${item.timing}`}>
+                    <td>{formatPosition(item.position)}</td>
+                    <td>{t(SWAP_PICK_TIMING_KEYS[item.timing])}</td>
+                    <td>{item.games}</td>
+                    <td>{formatPercent(item.win_rate)}</td>
+                    <td><LaneImpactCell value={item.avg_gold_diff_15} samples={item.gold_samples} /></td>
+                    <td><LaneImpactCell value={item.avg_cs_diff_15} samples={item.cs_samples} /></td>
+                    <td><LaneImpactCell value={item.avg_xp_diff_15} samples={item.xp_samples} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
       ) : null}
 

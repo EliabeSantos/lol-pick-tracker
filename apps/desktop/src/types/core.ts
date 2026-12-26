@@ -231,12 +231,44 @@ export interface ChampionWinRateStat {
   win_rate: number
 }
 
+export interface SwapLanePickImpact {
+  position: string
+  timing: 'ally_after' | 'same_phase' | 'ally_before'
+  games: number
+  wins: number
+  win_rate: number
+  gold_samples: number
+  avg_gold_diff_15: number | null
+  cs_samples: number
+  avg_cs_diff_15: number | null
+  xp_samples: number
+  avg_xp_diff_15: number | null
+}
+
+export interface SwapLaneMatchReport {
+  riot_match_id: string
+  started_at: string | null
+  queue_id: number | null
+  position: string
+  ally_champion_id: number
+  enemy_champion_id: number
+  timing: 'ally_after' | 'same_phase' | 'ally_before'
+  ally_pick_phase: number
+  enemy_pick_phase: number
+  player_win: boolean
+  gold_diff_15: number | null
+  cs_diff_15: number | null
+  xp_diff_15: number | null
+}
+
 export interface DraftStats {
   position_win_rates: PositionWinRateStat[]
   pick_order_stats: PickOrderStat[]
   timing_overall: PickTimingStats
   timing_by_position: PositionPickTimingStat[]
   champion_win_rates: ChampionWinRateStat[]
+  swap_lane_pick_impact: SwapLanePickImpact[]
+  swap_lane_matches: SwapLaneMatchReport[]
 }
 
 export interface MatchSummary {

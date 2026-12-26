@@ -37,6 +37,8 @@ const EMPTY_DRAFT: DraftStats = {
   },
   timing_by_position: [],
   champion_win_rates: [],
+  swap_lane_pick_impact: [],
+  swap_lane_matches: [],
 }
 
 const SEEDED_DRAFT: DraftStats = {
@@ -62,6 +64,38 @@ const SEEDED_DRAFT: DraftStats = {
     },
   ],
   champion_win_rates: [{ champion_id: 43, games: 4, wins: 3, win_rate: 0.75 }],
+  swap_lane_pick_impact: [
+    {
+      position: 'TOP',
+      timing: 'ally_after',
+      games: 5,
+      wins: 4,
+      win_rate: 0.8,
+      gold_samples: 4,
+      avg_gold_diff_15: 420,
+      cs_samples: 5,
+      avg_cs_diff_15: 8.2,
+      xp_samples: 4,
+      avg_xp_diff_15: 115,
+    },
+  ],
+  swap_lane_matches: [
+    {
+      riot_match_id: 'NA1-1234',
+      started_at: '2026-05-01T18:00:00Z',
+      queue_id: 420,
+      position: 'TOP',
+      ally_champion_id: 10,
+      enemy_champion_id: 103,
+      timing: 'ally_after',
+      ally_pick_phase: 5,
+      enemy_pick_phase: 4,
+      player_win: true,
+      gold_diff_15: 420,
+      cs_diff_15: 8,
+      xp_diff_15: 115,
+    },
+  ],
 }
 
 function routeEmpty(): void {

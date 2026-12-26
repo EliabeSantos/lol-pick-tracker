@@ -24,6 +24,15 @@ const CHART_METRICS: ReadonlyArray<{ metric: TimelineMetric; labelKey: Translati
   { metric: 'wards_placed', labelKey: 'review.metricWards' },
 ]
 
+const CHECKPOINT_METRICS: ReadonlyArray<{
+  metric: 'gold' | 'cs' | 'xp'
+  labelKey: TranslationKey
+}> = [
+  { metric: 'gold', labelKey: 'review.metricGold' },
+  { metric: 'cs', labelKey: 'review.metricCs' },
+  { metric: 'xp', labelKey: 'review.metricXp' },
+]
+
 const TIMELINE_NOTICE_KEYS: Record<TimelineNotice, TranslationKey> = {
   no_accepted_swap: 'review.timelineNoAcceptedSwap',
   swap_partner_unresolved: 'review.timelinePartnerUnresolved',
@@ -55,6 +64,60 @@ function formatAxisValue(value: number): string {
 
 function formatValue(value: number): string {
   return Math.round(value).toLocaleString(numberLocale())
+}
+
+function pairedDeltaAt(
+  partnerPoints: TimelineMetricPoint[],
+  targetPoints: TimelineMetricPoint[],
+  targetSeconds: number,
+): number | null {
+  let closest: { distance: number; delta: number } | null = null
+  for (const partnerPoint of partnerPoints) {
+    if (partnerPoint.value === null) continue
+    const targetPoint = targetPoints.find(
+      (point) => point.time_seconds === partnerPoint.time_seconds,
+    )
+    if (!targetPoint || targetPoint.value === null) continue
+    const distance = Math.abs(partnerPoint.time_seconds - targetSeconds)
+    if (!closest || distance < closest.distance) {
+      closest = { distance, delta: partnerPoint.value - targetPoint.value }
+    }
+  }
+  return closest && closest.distance <= 90 ? closest.delta : null
+}
+
+function LaneCheckpoint({
+  minute,
+  partner,
+  target,
+}: {
+  minute: number
+  partner: NonNullable<MatchTimelineAnalysis['swap_partner']>
+  target: NonNullable<MatchTimelineAnalysis['comparison_target']>
+}) {
+  return (
+    <article className="review-lane-checkpoint">
+      <h5>{t('review.minuteMark', { minute })}</h5>
+      <dl>
+        {CHECKPOINT_METRICS.map(({ metric, labelKey }) => {
+          const delta = pairedDeltaAt(
+            partner.metrics[metric],
+            target.metrics[metric],
+            minute * 60,
+          )
+          const tone = delta === null ? 'missing' : delta > 0 ? 'positive' : delta < 0 ? 'negative' : 'neutral'
+          return (
+            <div key={metric}>
+              <dt>{t(labelKey)}</dt>
+              <dd className={`review-lane-checkpoint__delta review-lane-checkpoint__delta--${tone}`}>
+                {delta === null ? '—' : `${delta > 0 ? '+' : ''}${formatValue(delta)}`}
+              </dd>
+            </div>
+          )
+        })}
+      </dl>
+    </article>
+  )
 }
 
 function pathSegments(
@@ -253,6 +316,15 @@ export default function SwapStatsCharts({ timeline }: SwapStatsChartsProps) {
               </dd>
             </div>
           </dl>
+
+          <section className="review-lane-checkpoints" aria-label={t('review.laneCheckpointsTitle')}>
+            <h4>{t('review.laneCheckpointsTitle')}</h4>
+            <div className="review-lane-checkpoints__grid">
+              {[10, 15, 20].map((minute) => (
+                <LaneCheckpoint key={minute} minute={minute} partner={partner} target={target} />
+              ))}
+            </div>
+          </section>
 
           <div className="review-timeline__grid">
             {CHART_METRICS.map(({ metric, labelKey }) => (

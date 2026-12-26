@@ -69,6 +69,8 @@ const EMPTY_DRAFT: DraftStats = {
   },
   timing_by_position: [],
   champion_win_rates: [],
+  swap_lane_pick_impact: [],
+  swap_lane_matches: [],
 }
 
 const SETTINGS: AppSettings = {

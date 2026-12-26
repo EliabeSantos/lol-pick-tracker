@@ -36,7 +36,11 @@ from pick_tracker.services.dto import (
     PositionStat,
     PositionStats,
     PositionWinRateStat,
+    SwapLaneMatchReport,
+    SwapLanePickImpact,
     SwapStats,
+    TimelineMetric,
+    TimelineParticipantSeries,
     TimingBreakdown,
 )
 from pick_tracker.services.matches import MatchService
@@ -131,6 +135,28 @@ def _find_user_pick(
         if len(by_position) == 1:
             return by_position[0]
     return None
+
+
+def _metric_delta_at_15(
+    ally: TimelineParticipantSeries,
+    enemy: TimelineParticipantSeries,
+    metric: TimelineMetric,
+) -> int | None:
+    ally_points = {
+        point.time_seconds: point.value for point in ally.metrics[metric] if point.value is not None
+    }
+    enemy_points = {
+        point.time_seconds: point.value
+        for point in enemy.metrics[metric]
+        if point.value is not None
+    }
+    shared_times = ally_points.keys() & enemy_points.keys()
+    if not shared_times:
+        return None
+    at_time = min(shared_times, key=lambda value: abs(value - 900))
+    if abs(at_time - 900) > 90:
+        return None
+    return int(ally_points[at_time]) - int(enemy_points[at_time])
 
 
 class StatsService:
@@ -471,6 +497,88 @@ class StatsService:
                 bucket[0] += 1
                 bucket[1] += int(win)
 
+        # For accepted swaps, compare the ally who received the swapped pick
+        # with the enemy in that ally's final lane. The timeline is already
+        # normalized to the same participant pair used by match review.
+        impact_totals: dict[tuple[str, str], list[int]] = defaultdict(lambda: [0] * 8)
+        impact_rows: list[SwapLaneMatchReport] = []
+        match_service = MatchService(session, user_puuid=None)
+        for match in matches:
+            if not any(swap.accepted is True for swap in match.swap_requests):
+                continue
+            review = match_service.review(match.id)
+            timeline = review.timeline
+            if (
+                timeline is None
+                or timeline.swap_partner is None
+                or timeline.comparison_target is None
+            ):
+                continue
+            position = _canonical_position(timeline.swap_partner.team_position)
+            if position is None:
+                continue
+            partner_picks = [
+                pick
+                for pick in review.draft_picks
+                if pick.team_side == "ally"
+                and _canonical_position(pick.final_position) == position
+                and pick.champion_id == timeline.swap_partner.champion_id
+            ]
+            enemy_picks = [
+                pick
+                for pick in review.draft_picks
+                if pick.team_side == "enemy"
+                and _canonical_position(pick.final_position) == position
+            ]
+            if len(partner_picks) != 1 or len(enemy_picks) != 1:
+                continue
+            partner_pick = partner_picks[0]
+            enemy_pick = enemy_picks[0]
+            if partner_pick.phase_order > enemy_pick.phase_order:
+                pick_timing = "ally_after"
+            elif partner_pick.phase_order < enemy_pick.phase_order:
+                pick_timing = "ally_before"
+            else:
+                pick_timing = "same_phase"
+
+            deltas = {
+                "gold": _metric_delta_at_15(
+                    timeline.swap_partner, timeline.comparison_target, "gold"
+                ),
+                "cs": _metric_delta_at_15(timeline.swap_partner, timeline.comparison_target, "cs"),
+                "xp": _metric_delta_at_15(timeline.swap_partner, timeline.comparison_target, "xp"),
+            }
+            impact_rows.append(
+                SwapLaneMatchReport(
+                    riot_match_id=match.riot_match_id,
+                    started_at=match.started_at,
+                    queue_id=match.queue_id,
+                    position=position,
+                    ally_champion_id=timeline.swap_partner.champion_id or partner_pick.champion_id,
+                    enemy_champion_id=timeline.comparison_target.champion_id
+                    or enemy_pick.champion_id,
+                    timing=pick_timing,  # type: ignore[arg-type]
+                    ally_pick_phase=partner_pick.phase_order,
+                    enemy_pick_phase=enemy_pick.phase_order,
+                    player_win=bool(match.player_win),
+                    gold_diff_15=deltas["gold"],
+                    cs_diff_15=deltas["cs"],
+                    xp_diff_15=deltas["xp"],
+                )
+            )
+            bucket = impact_totals[(position, pick_timing)]
+            bucket[0] += 1
+            bucket[1] += int(bool(match.player_win))
+            for metric, sum_index, samples_index in (
+                ("gold", 2, 3),
+                ("cs", 4, 5),
+                ("xp", 6, 7),
+            ):
+                delta = deltas[metric]
+                if delta is not None:
+                    bucket[sum_index] += delta
+                    bucket[samples_index] += 1
+
         position_order = {position: index for index, position in enumerate(_DRAFT_POSITIONS)}
         position_win_rates = [
             PositionWinRateStat(
@@ -514,10 +622,39 @@ class StatsService:
             )
             if games > 0
         ]
+        pick_timing_order = {"ally_after": 0, "same_phase": 1, "ally_before": 2}
+        swap_lane_pick_impact = [
+            SwapLanePickImpact(
+                position=position,
+                timing=timing,  # type: ignore[arg-type]
+                games=totals[0],
+                wins=totals[1],
+                win_rate=rate(totals[1], totals[0]),
+                gold_samples=totals[3],
+                avg_gold_diff_15=(round(totals[2] / totals[3], 1) if totals[3] else None),
+                cs_samples=totals[5],
+                avg_cs_diff_15=round(totals[4] / totals[5], 1) if totals[5] else None,
+                xp_samples=totals[7],
+                avg_xp_diff_15=round(totals[6] / totals[7], 1) if totals[7] else None,
+            )
+            for (position, timing), totals in sorted(
+                impact_totals.items(),
+                key=lambda item: (
+                    position_order[item[0][0]],
+                    pick_timing_order[item[0][1]],
+                ),
+            )
+        ]
+        impact_rows.sort(
+            key=lambda row: row.started_at.isoformat() if row.started_at is not None else "",
+            reverse=True,
+        )
         return DraftStats(
             position_win_rates=position_win_rates,
             pick_order_stats=pick_order_stats,
             timing_overall=_timing_stats(timing_overall),
             timing_by_position=timing_by_position,
             champion_win_rates=champion_win_rates,
+            swap_lane_pick_impact=swap_lane_pick_impact,
+            swap_lane_matches=impact_rows,
         )

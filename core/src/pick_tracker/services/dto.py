@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 __all__ = [
     "AppSettings",
@@ -32,6 +32,8 @@ __all__ = [
     "PositionStat",
     "PositionStats",
     "PositionWinRateStat",
+    "SwapLaneMatchReport",
+    "SwapLanePickImpact",
     "SwapStats",
     "TimelineMetric",
     "TimelineMetricPoint",
@@ -158,12 +160,44 @@ class ChampionWinRateStat(_Dto):
     win_rate: float
 
 
+class SwapLanePickImpact(_Dto):
+    position: str
+    timing: Literal["ally_after", "same_phase", "ally_before"]
+    games: int
+    wins: int
+    win_rate: float
+    gold_samples: int
+    avg_gold_diff_15: float | None
+    cs_samples: int
+    avg_cs_diff_15: float | None
+    xp_samples: int
+    avg_xp_diff_15: float | None
+
+
+class SwapLaneMatchReport(_Dto):
+    riot_match_id: str
+    started_at: datetime | None
+    queue_id: int | None
+    position: str
+    ally_champion_id: int
+    enemy_champion_id: int
+    timing: Literal["ally_after", "same_phase", "ally_before"]
+    ally_pick_phase: int
+    enemy_pick_phase: int
+    player_win: bool
+    gold_diff_15: int | None
+    cs_diff_15: int | None
+    xp_diff_15: int | None
+
+
 class DraftStats(_Dto):
     position_win_rates: list[PositionWinRateStat]
     pick_order_stats: list[PickOrderStat]
     timing_overall: PickTimingStats
     timing_by_position: list[PositionPickTimingStat]
     champion_win_rates: list[ChampionWinRateStat]
+    swap_lane_pick_impact: list[SwapLanePickImpact] = Field(default_factory=list)
+    swap_lane_matches: list[SwapLaneMatchReport] = Field(default_factory=list)
 
 
 class MatchSummary(_Dto):

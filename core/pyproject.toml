@@ -1,6 +1,6 @@
 [project]
 name = "pick-tracker-core"
-version = "0.1.0"
+version = "0.1.6"
 description = "Core engine for LoL Pick Tracker: collects, stores and analyses League of Legends champion-select swap requests."
 readme = "README.md"
 requires-python = ">=3.12"
