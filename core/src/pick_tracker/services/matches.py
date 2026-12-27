@@ -215,6 +215,8 @@ def _timeline_metrics(
         "deaths": [],
         "assists": [],
         "wards_placed": [],
+        "plates_destroyed": [],
+        "outer_towers_destroyed": [],
     }
     event_index = 0
     for frame in frames:
