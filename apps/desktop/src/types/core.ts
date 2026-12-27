@@ -25,6 +25,8 @@ export interface OverviewStats {
   win_rate_without_swap: number
   matches_with_accepted_swap: number
   matches_without_accepted_swap: number
+  known_results_with_accepted_swap: number
+  known_results_without_accepted_swap: number
   wins: number
   losses: number
   unknown_results: number

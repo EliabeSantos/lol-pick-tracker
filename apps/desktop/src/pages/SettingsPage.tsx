@@ -17,7 +17,6 @@ export default function SettingsPage() {
   const { data, error, loading, reload } = useCoreQuery<AppSettings>('settings.get')
   const [saveState, setSaveState] = useState<SaveState>('idle')
   const [saveError, setSaveError] = useState<string | null>(null)
-  // `null` means "not edited yet" — the field then mirrors the loaded value.
   const [puuidDraft, setPuuidDraft] = useState<string | null>(null)
   const [collectorDraft, setCollectorDraft] = useState<CollectorChoice | null>(null)
 
@@ -25,10 +24,24 @@ export default function SettingsPage() {
   if (error) return <ErrorState message={error} onRetry={reload} />
   if (!data) return null
 
-  const puuidValue = puuidDraft ?? data.user_puuid ?? ''
-  const collectorValue = collectorDraft ?? toCollectorChoice(data.collector)
+  const originalPuuid = data.user_puuid ?? ''
+  const originalCollector = toCollectorChoice(data.collector)
+  const puuidValue = puuidDraft ?? originalPuuid
+  const collectorValue = collectorDraft ?? originalCollector
+  const hasChanges = puuidValue.trim() !== originalPuuid.trim() || collectorValue !== originalCollector
+  const lcuRunning = data.lcu.running
+  const collectorLabel =
+    data.collector === 'mock' ? t('settings.mockCollector') : data.collector === 'lcu' ? t('settings.lcuCollector') : t('settings.disabled')
+
+  const discard = () => {
+    setPuuidDraft(null)
+    setCollectorDraft(null)
+    setSaveState('idle')
+    setSaveError(null)
+  }
 
   const save = async () => {
+    if (!hasChanges) return
     setSaveState('saving')
     setSaveError(null)
     const payload: SettingsUpdatePayload = {
@@ -47,151 +60,154 @@ export default function SettingsPage() {
     }
   }
 
-  const lcuRunning = data.lcu.running
-  const collectorLabel =
-    data.collector === 'mock' ? t('settings.mockCollector') : data.collector === 'lcu' ? t('settings.lcuCollector') : t('settings.disabled')
-
   return (
-    <div className="page">
+    <div className="page page--settings">
       <header className="page__header">
-        <h1>{t('page.settings')}</h1>
-        <p className="page__subtitle">{t('settings.subtitle')}</p>
+        <div>
+          <h1>{t('page.settings')}</h1>
+          <p className="page__subtitle">{t('settings.subtitle')}</p>
+        </div>
+        <span className="page__version" data-testid="app-version">{data.app_version}</span>
       </header>
 
-      <section className="panel" aria-label={t('settings.application')}>
-        <h2 className="panel__title">{t('settings.application')}</h2>
-        <dl className="detail-list">
-          <div className="detail-list__row">
-            <dt>{t('settings.version')}</dt>
-            <dd className="mono" data-testid="app-version">
-              {data.app_version}
-            </dd>
-          </div>
-          <div className="detail-list__row">
-            <dt>{t('settings.leagueConnection')}</dt>
-            <dd>
-              <span
-                className={`status-dot ${lcuRunning ? 'status-dot--on' : 'status-dot--off'}`}
-                aria-hidden="true"
-              />
-              <span data-testid="lcu-status">
-                {lcuRunning ? t('settings.detected') : t('settings.notDetected')}
+      <div className="settings-layout">
+        <div className="settings-layout__main">
+          <section className="panel settings-status" aria-label={t('settings.application')}>
+            <div className="section-heading">
+              <div>
+                <h2>{t('settings.application')}</h2>
+                <p>{t('settings.statusSubtitle')}</p>
+              </div>
+              <span className={`connection-pill${lcuRunning ? ' connection-pill--online' : ' connection-pill--offline'}`}>
+                <span className="status-dot" aria-hidden="true" />
+                <span data-testid="lcu-status">{lcuRunning ? t('settings.detected') : t('settings.notDetected')}</span>
               </span>
-            </dd>
-          </div>
-          <div className="detail-list__row">
-            <dt>{t('settings.lockfile')}</dt>
-            <dd className="mono">{data.lcu.lockfile_path}</dd>
-          </div>
-          <div className="detail-list__row">
-            <dt>{t('settings.activeCollector')}</dt>
-            <dd>
-              <span className="mono">{collectorLabel}</span>
-              <span className="detail-list__dim">
-                {data.collector_running ? t('settings.running') : t('settings.stopped')}
-              </span>
-            </dd>
-          </div>
-          {data.collector_detail && (
-            <div className="detail-list__row">
-              <dt>{t('settings.collectorStatus')}</dt>
-              <dd data-testid="collector-detail">{translateCollectorDetail(data.collector_detail)}</dd>
             </div>
-          )}
-        </dl>
-      </section>
 
-      <section className="panel" aria-label={t('settings.dataStorage')}>
-        <h2 className="panel__title">{t('settings.dataStorage')}</h2>
-        <dl className="detail-list">
-          <div className="detail-list__row">
-            <dt>{t('settings.dataDirectory')}</dt>
-            <dd className="mono" data-testid="data-dir">
-              {data.data_dir}
-            </dd>
-          </div>
-          <div className="detail-list__row">
-            <dt>{t('settings.databaseFile')}</dt>
-            <dd className="mono" data-testid="db-path">
-              {data.db_path}
-            </dd>
-          </div>
-        </dl>
-        <p className="panel__note">
-          {t('settings.localStorageNote')}
-        </p>
-      </section>
+            <dl className="settings-facts">
+              <div className="settings-facts__item">
+                <dt>{t('settings.activeCollector')}</dt>
+                <dd>
+                  <strong>{collectorLabel}</strong>
+                  <span className={`collector-state${data.collector_running ? ' collector-state--running' : ''}`}>
+                    {data.collector_running ? t('settings.running') : t('settings.stopped')}
+                  </span>
+                </dd>
+              </div>
+              <div className="settings-facts__item">
+                <dt>{t('settings.version')}</dt>
+                <dd className="mono">{data.app_version}</dd>
+              </div>
+              <div className="settings-facts__item settings-facts__item--wide">
+                <dt>{t('settings.lockfile')}</dt>
+                <dd className="mono" title={data.lcu.lockfile_path}>{data.lcu.lockfile_path}</dd>
+              </div>
+              {data.collector_detail ? (
+                <div className="settings-facts__item settings-facts__item--wide">
+                  <dt>{t('settings.collectorStatus')}</dt>
+                  <dd data-testid="collector-detail">{translateCollectorDetail(data.collector_detail)}</dd>
+                </div>
+              ) : null}
+            </dl>
 
-      <section className="panel" aria-label={t('settings.configuration')}>
-        <h2 className="panel__title">{t('settings.configuration')}</h2>
+            {!lcuRunning ? <p className="settings-guidance" role="status">{t('settings.connectLeagueHelp')}</p> : null}
+            {lcuRunning && collectorValue === 'lcu' && !data.collector_running ? (
+              <p className="settings-guidance" role="status">{t('settings.startCollectorHelp')}</p>
+            ) : null}
+          </section>
 
-        <div className="form-field">
-          <label htmlFor="settings-puuid">{t('settings.puuid')}</label>
-          <input
-            id="settings-puuid"
-            type="text"
-            value={puuidValue}
-            placeholder={t('settings.puuidPlaceholder')}
-            onChange={(event) => setPuuidDraft(event.target.value)}
-            autoComplete="off"
-            spellCheck={false}
-            aria-describedby="settings-puuid-hint"
-          />
-          <small id="settings-puuid-hint">
-            {t('settings.puuidHint')}
-          </small>
+          <section className="panel settings-configuration" aria-label={t('settings.configuration')}>
+            <div className="section-heading">
+              <div>
+                <h2>{t('settings.configuration')}</h2>
+                <p>{t('settings.configurationHint')}</p>
+              </div>
+              {hasChanges ? <span className="settings-dirty" role="status">{t('settings.unsaved')}</span> : null}
+            </div>
+
+            <div className="settings-form-grid">
+              <div className="form-field">
+                <label htmlFor="settings-puuid">{t('settings.puuid')}</label>
+                <input
+                  id="settings-puuid"
+                  name="user-puuid"
+                  type="text"
+                  value={puuidValue}
+                  placeholder={t('settings.puuidPlaceholder')}
+                  onChange={(event) => { setPuuidDraft(event.target.value); setSaveState('idle'); setSaveError(null) }}
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-describedby="settings-puuid-hint"
+                />
+                <small id="settings-puuid-hint">{t('settings.puuidHint')}</small>
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="settings-collector">{t('settings.eventCollector')}</label>
+                <select
+                  id="settings-collector"
+                  name="event-collector"
+                  value={collectorValue}
+                  onChange={(event) => { setCollectorDraft(toCollectorChoice(event.target.value)); setSaveState('idle'); setSaveError(null) }}
+                  aria-describedby="settings-collector-hint"
+                >
+                  <option value="none">{t('settings.disabled')}</option>
+                  <option value="mock">{t('settings.mockCollector')}</option>
+                  <option value="lcu">{t('settings.lcuCollector')}</option>
+                </select>
+                <small id="settings-collector-hint">{t('settings.collectorHint')}</small>
+              </div>
+
+              <div className="form-field settings-language-field">
+                <label htmlFor="settings-language">{t('settings.interfaceLanguage')}</label>
+                <select
+                  id="settings-language"
+                  name="interface-language"
+                  value={getLocale()}
+                  onChange={(event) => setLocale(resolveLocale([event.target.value]))}
+                >
+                  <option value="en">{t('settings.languageEnglish')}</option>
+                  <option value="pt-BR">{t('settings.languagePortuguese')}</option>
+                </select>
+                <small>{t('settings.languageAppliesNow')}</small>
+              </div>
+            </div>
+
+            <div className="form-actions">
+              {hasChanges ? (
+                <button type="button" className="button button--ghost" onClick={discard} disabled={saveState === 'saving'}>
+                  {t('settings.discard')}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="button button--primary"
+                onClick={() => void save()}
+                disabled={!hasChanges || saveState === 'saving'}
+              >
+                {saveState === 'saving' ? t('settings.saving') : t('settings.save')}
+              </button>
+              {saveState === 'saved' ? <span className="form-actions__ok" role="status">{t('settings.saved')}</span> : null}
+              {saveState === 'error' ? <span className="form-actions__error" role="alert">{saveError}</span> : null}
+            </div>
+          </section>
         </div>
 
-        <div className="form-field">
-          <label htmlFor="settings-collector">{t('settings.eventCollector')}</label>
-          <select
-            id="settings-collector"
-            value={collectorValue}
-            onChange={(event) => setCollectorDraft(toCollectorChoice(event.target.value))}
-            aria-describedby="settings-collector-hint"
-          >
-            <option value="none">{t('settings.disabled')}</option>
-            <option value="mock">{t('settings.mockCollector')}</option>
-            <option value="lcu">{t('settings.lcuCollector')}</option>
-          </select>
-          <small id="settings-collector-hint">
-            {t('settings.collectorHint')}
-          </small>
-        </div>
-
-        <div className="form-field">
-          <label htmlFor="settings-language">{t('settings.interfaceLanguage')}</label>
-          <select
-            id="settings-language"
-            value={getLocale()}
-            onChange={(event) => setLocale(resolveLocale([event.target.value]))}
-          >
-            <option value="en">{t('settings.languageEnglish')}</option>
-            <option value="pt-BR">{t('settings.languagePortuguese')}</option>
-          </select>
-        </div>
-
-        <div className="form-actions">
-          <button
-            type="button"
-            className="button button--primary"
-            onClick={() => void save()}
-            disabled={saveState === 'saving'}
-          >
-            {saveState === 'saving' ? t('settings.saving') : t('settings.save')}
-          </button>
-          {saveState === 'saved' ? (
-            <span className="form-actions__ok" role="status">
-              {t('settings.saved')}
-            </span>
-          ) : null}
-          {saveState === 'error' ? (
-            <span className="form-actions__error" role="alert">
-              {saveError}
-            </span>
-          ) : null}
-        </div>
-      </section>
+        <aside className="panel settings-storage" aria-label={t('settings.dataStorage')}>
+          <h2>{t('settings.dataStorage')}</h2>
+          <p>{t('settings.localStorageNote')}</p>
+          <dl className="settings-paths">
+            <div>
+              <dt>{t('settings.dataDirectory')}</dt>
+              <dd className="mono" data-testid="data-dir" title={data.data_dir}>{data.data_dir}</dd>
+            </div>
+            <div>
+              <dt>{t('settings.databaseFile')}</dt>
+              <dd className="mono" data-testid="db-path" title={data.db_path}>{data.db_path}</dd>
+            </div>
+          </dl>
+        </aside>
+      </div>
     </div>
   )
 }

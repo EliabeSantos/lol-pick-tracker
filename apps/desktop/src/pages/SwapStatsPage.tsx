@@ -265,9 +265,9 @@ function DraftStatistics({ draft }: { draft: DraftStats }) {
   }
 
   return (
-    <>
+    <div className="draft-statistics">
       {draft.position_win_rates.length > 0 ? (
-        <section className="panel" aria-label={t('stats.positionWinRates')}>
+        <section className="panel draft-stats__position" aria-label={t('stats.positionWinRates')}>
           <h2 className="panel__title">{t('stats.positionWinRates')}</h2>
           <div className="table-wrap">
             <table className="data-table">
@@ -294,7 +294,7 @@ function DraftStatistics({ draft }: { draft: DraftStats }) {
       ) : null}
 
       {draft.pick_order_stats.length > 0 ? (
-        <section className="panel" aria-label={t('stats.pickOrder')}>
+        <section className="panel draft-stats__pick-order" aria-label={t('stats.pickOrder')}>
           <h2 className="panel__title">{t('stats.pickOrder')}</h2>
           <div className="table-wrap">
             <table className="data-table">
@@ -321,7 +321,7 @@ function DraftStatistics({ draft }: { draft: DraftStats }) {
       ) : null}
 
       {timingGames > 0 ? (
-        <section className="panel" aria-label={t('stats.pickTiming')}>
+        <section className="panel draft-stats__pick-timing" aria-label={t('stats.pickTiming')}>
           <h2 className="panel__title">{t('stats.pickTiming')}</h2>
           <h3 className="panel__subtitle">{t('stats.timingOverall')}</h3>
           <RateBars
@@ -378,7 +378,7 @@ function DraftStatistics({ draft }: { draft: DraftStats }) {
       ) : null}
 
       {draft.swap_lane_pick_impact.length > 0 ? (
-        <section className="panel" aria-label={t('stats.swapLaneImpact')}>
+        <section className="panel draft-stats__lane-impact" aria-label={t('stats.swapLaneImpact')}>
           <div className="lane-impact-heading">
             <h2 className="panel__title">{t('stats.swapLaneImpact')}</h2>
             <button className="button button--ghost" type="button" onClick={() => downloadLaneReport(draft.swap_lane_matches)}>
@@ -461,7 +461,7 @@ function DraftStatistics({ draft }: { draft: DraftStats }) {
       ) : null}
 
       {draft.champion_win_rates.length > 0 ? (
-        <section className="panel" aria-label={t('stats.championWinRates')}>
+        <section className="panel draft-stats__champions" aria-label={t('stats.championWinRates')}>
           <h2 className="panel__title">{t('stats.championWinRates')}</h2>
           <ul className="champion-history-list">
             {draft.champion_win_rates.map((item) => (
@@ -471,7 +471,7 @@ function DraftStatistics({ draft }: { draft: DraftStats }) {
           <p className="panel__note">{t('stats.championWinRatesNote')}</p>
         </section>
       ) : null}
-    </>
+    </div>
   )
 }
 
@@ -479,57 +479,64 @@ export default function SwapStatsPage() {
   const swapQuery = useCoreQuery<SwapStats>('stats.swaps')
   const positionQuery = useCoreQuery<PositionStats>('stats.positions')
   const draftQuery = useCoreQuery<DraftStats>('stats.draft')
-
-  const loading = swapQuery.loading || positionQuery.loading || draftQuery.loading
-  const error = swapQuery.error ?? positionQuery.error ?? draftQuery.error
-  const reload = () => {
-    swapQuery.reload()
-    positionQuery.reload()
-    draftQuery.reload()
-  }
-
-  if (loading && !swapQuery.data) return <LoadingState label={t('common.loadingSwapStats')} />
-  if (error) return <ErrorState message={error} onRetry={reload} />
   const stats = swapQuery.data
   const positions = positionQuery.data
   const draft = draftQuery.data
-  if (!stats || !positions || !draft) return null
 
   return (
     <div className="page">
       <header className="page__header">
-        <h1>{t('page.swaps')}</h1>
-        <p className="page__subtitle">{t('swaps.subtitle')}</p>
+        <div>
+          <h1>{t('page.swaps')}</h1>
+          <p className="page__subtitle">{t('swaps.subtitle')}</p>
+        </div>
       </header>
 
-      <section className="stat-grid" aria-label={t('swaps.requestTotals')}>
-        <StatCard label={t('swaps.totalRequests')} value={String(stats.total_requests)} />
-        <StatCard label={t('common.accepted')} value={String(stats.accepted)} tone="positive" />
-        <StatCard label={t('common.rejected')} value={String(stats.rejected)} tone="negative" />
-        <StatCard
-          label={t('swaps.unknownOutcomes')}
-          value={String(stats.unknown)}
-          tone={stats.unknown > 0 ? 'muted' : 'default'}
-        />
-      </section>
-
-      <section className="panel" aria-label={t('swaps.winRateOutcome')}>
-        <h2 className="panel__title">{t('swaps.winRateOutcome')}</h2>
-        <WinRateBars stats={stats} />
-        <p className="panel__note">
-          {t('swaps.groupsDisjoint')}{' '}
-          {t('swaps.withAccepted', { count: stats.matches_with_accepted })}{' '}
-          {t('swaps.withRejectedOnly', { count: stats.matches_with_rejected_only })}{' '}
-          {t('swaps.withoutRequests', { count: stats.matches_without_requests })}
-        </p>
+      <section className="panel stats-outcomes" aria-label={t('swaps.winRateOutcome')}>
+        <div className="section-heading">
+          <div>
+            <h2>{t('swaps.winRateOutcome')}</h2>
+            <p>{t('swaps.outcomeSummary')}</p>
+          </div>
+          {stats ? <span className="section-heading__count">{t('swaps.requestCount', { count: stats.total_requests })}</span> : null}
+        </div>
+        {swapQuery.error ? <ErrorState message={swapQuery.error} onRetry={swapQuery.reload} /> : null}
+        {!stats && swapQuery.loading ? <LoadingState label={t('common.loadingSwapStats')} /> : null}
+        {!stats && !swapQuery.loading && !swapQuery.error ? <EmptyState title={t('common.noDataTitle')} description={t('common.noDataDescription')} /> : null}
+        {stats ? (
+          <>
+            <div className="stat-grid stats-request-grid" aria-label={t('swaps.requestTotals')}>
+              <StatCard label={t('swaps.totalRequests')} value={String(stats.total_requests)} />
+              <StatCard label={t('common.accepted')} value={String(stats.accepted)} tone="positive" />
+              <StatCard label={t('common.rejected')} value={String(stats.rejected)} tone="negative" />
+              <StatCard label={t('swaps.unknownOutcomes')} value={String(stats.unknown)} tone={stats.unknown > 0 ? 'muted' : 'default'} />
+            </div>
+            <WinRateBars stats={stats} />
+            <p className="panel__note">
+              {t('swaps.groupsDisjoint')}{' '}
+              {t('swaps.withAccepted', { count: stats.matches_with_accepted })}{' '}
+              {t('swaps.withRejectedOnly', { count: stats.matches_with_rejected_only })}{' '}
+              {t('swaps.withoutRequests', { count: stats.matches_without_requests })}
+            </p>
+          </>
+        ) : null}
       </section>
 
       <section className="panel" aria-label={t('swaps.positionStatistics')}>
-        <h2 className="panel__title">{t('swaps.positionStatistics')}</h2>
-        <p className="panel__note">{t('swaps.positionNote')}</p>
-        {positions.items.length === 0 ? (
+        <div className="section-heading">
+          <div>
+            <h2>{t('swaps.positionStatistics')}</h2>
+            <p>{t('swaps.positionNote')}</p>
+          </div>
+          {positions ? <span className="section-heading__count">{t('swaps.positionCount', { count: positions.items.length })}</span> : null}
+        </div>
+        {positionQuery.error ? <ErrorState message={positionQuery.error} onRetry={positionQuery.reload} /> : null}
+        {!positions && positionQuery.loading ? <LoadingState label={t('common.loadingPositionStats')} /> : null}
+        {!positions && !positionQuery.loading && !positionQuery.error ? <EmptyState title={t('common.noDataTitle')} description={t('common.noDataDescription')} /> : null}
+        {positions && positions.items.length === 0 ? (
           <EmptyState title={t('swaps.emptyTitle')} description={t('swaps.emptyDescription')} />
-        ) : (
+        ) : null}
+        {positions && positions.items.length > 0 ? (
           <div className="table-wrap">
             <table className="data-table">
               <thead>
@@ -565,10 +572,13 @@ export default function SwapStatsPage() {
               </tbody>
             </table>
           </div>
-        )}
+        ) : null}
       </section>
 
-      <DraftStatistics draft={draft} />
+      {draftQuery.error ? <section className="panel"><ErrorState message={draftQuery.error} onRetry={draftQuery.reload} /></section> : null}
+      {!draft && draftQuery.loading ? <section className="panel"><LoadingState label={t('common.loadingDraftStats')} /></section> : null}
+      {!draft && !draftQuery.loading && !draftQuery.error ? <section className="panel"><EmptyState title={t('common.noDataTitle')} description={t('common.noDataDescription')} /></section> : null}
+      {draft ? <DraftStatistics draft={draft} /> : null}
     </div>
   )
 }

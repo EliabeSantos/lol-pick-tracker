@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-27T16:45:00Z",
+  "title": "Design System: LoL Pick Tracker",
+  "extensions": {
+    "shadows": [
+      {
+        "name": "panel-ambient",
+        "value": "0 8px 28px rgba(0, 0, 0, 0.13)",
+        "purpose": "Separate the primary analysis panels from the graphite workspace."
+      },
+      {
+        "name": "dialog",
+        "value": "0 16px 44px rgba(0, 0, 0, 0.28)",
+        "purpose": "Lift the match review above its darkened backdrop."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "settings-stack",
+        "value": "980px"
+      },
+      {
+        "name": "compact-layout",
+        "value": "680px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Action",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Brass action for saving settings and exporting analysis.",
+      "html": "<button class=\"ds-button-primary\">Save changes</button>",
+      "css": ".ds-button-primary { min-height: 38px; padding: 0 14px; border: 1px solid #d7bb75; border-radius: 8px; background: #d7bb75; color: #11181e; font: 620 14px 'Segoe UI', system-ui, sans-serif; cursor: pointer; } .ds-button-primary:hover { filter: brightness(1.06); } .ds-button-primary:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(215, 187, 117, .4); } .ds-button-primary:active { transform: translateY(1px); }"
+    },
+    {
+      "name": "Analysis Panel",
+      "kind": "card",
+      "refersTo": "analysis-panel",
+      "description": "Slate panel for comparisons, statistics, and settings groups.",
+      "html": "<section class=\"ds-panel\"><h2>Lane comparison</h2><p>Observed results and samples</p></section>",
+      "css": ".ds-panel { padding: 20px; border: 1px solid #33424d; border-radius: 12px; background: linear-gradient(145deg, #23313a, #19242c); color: #f0f2ee; box-shadow: 0 8px 28px rgba(0, 0, 0, .13); } .ds-panel h2 { margin: 0; font: 630 17px/1.3 'Segoe UI', system-ui, sans-serif; } .ds-panel p { color: #b6c0be; }"
+    },
+    {
+      "name": "Connection Status",
+      "kind": "chip",
+      "description": "Compact online/offline indicator for League client status.",
+      "html": "<span class=\"ds-status ds-status--online\"><i></i>League detected</span>",
+      "css": ".ds-status { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid #33424d; border-radius: 99px; color: #b6c0be; font: 600 11px 'Segoe UI', system-ui, sans-serif; } .ds-status i { width: 7px; height: 7px; border-radius: 50%; background: #95a19f; } .ds-status--online { border-color: rgba(112, 207, 173, .3); background: rgba(112, 207, 173, .13); color: #70cfad; } .ds-status--online i { background: #70cfad; }"
+    },
+    {
+      "name": "Impact Group",
+      "kind": "custom",
+      "description": "Win rate and sample count for one side of the swap comparison.",
+      "html": "<article class=\"ds-impact\"><span>After accepted swap · 18 matches</span><strong>61%</strong><div><i></i></div></article>",
+      "css": ".ds-impact { padding: 16px 18px; border: 1px solid rgba(112, 207, 173, .32); border-radius: 9px; background: rgba(12, 20, 25, .32); color: #f0f2ee; } .ds-impact span { color: #b6c0be; font: 12px 'Segoe UI', system-ui, sans-serif; } .ds-impact strong { display: block; margin-top: 8px; color: #70cfad; font: 650 38px/1 'Segoe UI', system-ui, sans-serif; letter-spacing: -.04em; } .ds-impact div { height: 5px; margin-top: 13px; border-radius: 99px; background: rgba(255, 255, 255, .09); } .ds-impact i { display: block; width: 61%; height: 100%; border-radius: inherit; background: #70cfad; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Route Analysis Board",
+    "overview": "The interface should feel like a compact match lab built around one question: what changed for the ally who received the later pick, and what did the opposing laner do in response? Put the observed result first, then make the evidence easy to inspect without implying that a swap caused a win or loss. Charcoal and mineral slate carry the workspace. Brass marks pick phases and key emphasis; mint and coral distinguish ally and enemy performance. Tables, checkpoint cards, and the match review share a clear comparison grammar so the player can move from aggregate patterns to one match without relearning the interface.",
+    "keyCharacteristics": [
+      "Evidence and sample counts stay close to every conclusion.",
+      "Ally and enemy series use distinct semantic colors.",
+      "Secondary totals remain available without competing with the main comparison.",
+      "English and Brazilian Portuguese use the same layouts and hierarchy."
+    ],
+    "rules": [
+      {
+        "name": "The Evidence First Rule",
+        "body": "Keep the sample count and the comparison basis visible next to any result summary.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Do put accepted-swap and comparison win rates with their known-result sample counts.",
+      "Do use mint for the swapped-to ally and coral for the lane opponent in timeline charts.",
+      "Do preserve English and Brazilian Portuguese, local storage behavior, and Tauri affordances.",
+      "Do keep a keyboard-visible focus ring on actionable controls and match rows."
+    ],
+    "donts": [
+      "Don't present observational comparisons as causal proof that a swap created a result.",
+      "Don't hide sample counts or silently substitute missing values with zero.",
+      "Don't use the same color for ally and enemy timeline series.",
+      "Don't require a network font or service for the interface to render."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "fe23db17fe224242acd5c265fe10cf61dd589d8853746c155378be6886ef1a72"
+  }
+}

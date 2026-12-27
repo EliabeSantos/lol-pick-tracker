@@ -82,6 +82,8 @@ class OverviewStats(_Dto):
     win_rate_without_swap: float
     matches_with_accepted_swap: int
     matches_without_accepted_swap: int
+    known_results_with_accepted_swap: int
+    known_results_without_accepted_swap: int
     wins: int
     losses: int
     unknown_results: int

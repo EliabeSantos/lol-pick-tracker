@@ -1,6 +1,6 @@
 [package]
 name = "lol-pick-tracker"
-version = "0.1.9"
+version = "0.2.0"
 description = "LoL Pick Tracker desktop application"
 authors = ["LoL Pick Tracker contributors"]
 edition = "2021"

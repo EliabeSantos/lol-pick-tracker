@@ -56,8 +56,6 @@ export default function MatchHistoryPage() {
     PAGE_SIZE,
   )
 
-  const canObserve = typeof IntersectionObserver !== 'undefined'
-
   useEffect(() => {
     if (!hasMore || loadingMore || error || items.length === 0) return
     const target = sentinelRef.current
@@ -174,13 +172,9 @@ export default function MatchHistoryPage() {
               {loadingMore ? <LoadingState label={t('common.loadingMoreMatches')} /> : null}
               {error ? <ErrorState message={error} onRetry={retry} /> : null}
               {!loadingMore && !error ? (
-                canObserve ? (
-                  <p className="history-sentinel__hint">{t('history.scrollForMore')}</p>
-                ) : (
-                  <button type="button" className="button" onClick={loadMore}>
-                    {t('history.loadMore')}
-                  </button>
-                )
+                <button type="button" className="button history-load-more" onClick={loadMore}>
+                  {t('history.loadMore')}
+                </button>
               ) : null}
             </div>
           ) : null}

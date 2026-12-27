@@ -78,7 +78,10 @@ export default function Sidebar({ active, onNavigate }: SidebarProps) {
     <aside className="sidebar">
       <div className="sidebar__brand">
         <span className="sidebar__logo" aria-hidden="true">
-          ◆
+          <svg viewBox="0 0 28 28" width="28" height="28" fill="none">
+            <path d="M5 9.5h14.5l-3-3M23 18.5H8.5l3 3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M20.5 9.5a7.5 7.5 0 0 1 0 9M7.5 18.5a7.5 7.5 0 0 1 0-9" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          </svg>
         </span>
         <div className="sidebar__brand-text">
           <span className="sidebar__title">{t('app.title')}</span>

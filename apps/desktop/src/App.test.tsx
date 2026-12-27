@@ -21,6 +21,8 @@ const EMPTY_OVERVIEW: OverviewStats = {
   win_rate_without_swap: 0,
   matches_with_accepted_swap: 0,
   matches_without_accepted_swap: 0,
+  known_results_with_accepted_swap: 0,
+  known_results_without_accepted_swap: 0,
   wins: 0,
   losses: 0,
   unknown_results: 0,

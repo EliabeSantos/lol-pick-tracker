@@ -308,6 +308,8 @@ class StatsService:
             win_rate_without_swap=rate(wins_without, known_without),
             matches_with_accepted_swap=with_accepted,
             matches_without_accepted_swap=without_accepted,
+            known_results_with_accepted_swap=known_after_accept,
+            known_results_without_accepted_swap=known_without,
             wins=wins,
             losses=losses,
             unknown_results=max(total_matches - known_results, 0),
