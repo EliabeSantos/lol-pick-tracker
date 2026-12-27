@@ -35,10 +35,10 @@ jobs:
         env:
           RIOT_VERIFICATION_TOKEN: ${{ secrets.RIOT_VERIFICATION_TOKEN }}
         run: |
-          if [ -n "$RIOT_VERIFICATION_TOKEN" ]; then
-            printf '%s' "$RIOT_VERIFICATION_TOKEN" > site/riot.txt
-          elif [ -f riot.txt ]; then
+          if [ -s riot.txt ]; then
             tr -d '\r\n' < riot.txt > site/riot.txt
+          elif [ -n "$RIOT_VERIFICATION_TOKEN" ]; then
+            printf '%s' "$RIOT_VERIFICATION_TOKEN" > site/riot.txt
           else
             echo "::error::Riot verification token is missing"
             exit 1

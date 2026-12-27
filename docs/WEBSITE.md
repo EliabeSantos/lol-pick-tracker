@@ -19,17 +19,18 @@ deployment actions and does not require a build tool or npm install.
 ## Riot site verification
 
 The verification string is unique to the Riot Developer Portal application and
-must be copied exactly from that portal. Do not commit it into the repository.
-Add it in **Settings → Secrets and variables → Actions → New repository
-secret** with the name `RIOT_VERIFICATION_TOKEN`. The workflow writes that
-string to `site/riot.txt` during deployment, without adding a newline. The
-published verification URL is:
+must match the value shown there exactly. The workflow publishes the repository
+root `riot.txt` file to `site/riot.txt`, removing line endings. Because Riot
+requires this value to be publicly accessible, the file itself is public. If
+the root file is absent, the workflow can use the `RIOT_VERIFICATION_TOKEN`
+repository secret instead. The published verification URL is:
 
 `https://eliabesantos.github.io/lol-pick-tracker/riot.txt`
 
-After adding or changing the secret, run **Publish product website** manually
-to deploy the file. In the Riot Developer Portal, use the GitHub Pages product
-URL and verify the corresponding `/riot.txt` address. The GitHub repository
+After changing the root file or secret, run **Publish product website** from
+the Actions tab or push a change under `site/` to `main`. In the Riot Developer
+Portal, enter the GitHub Pages product URL without a trailing slash so the
+verification address ends in exactly `/riot.txt`. The GitHub repository
 browser URL is not the hosted product website.
 
 ## Updating the site
