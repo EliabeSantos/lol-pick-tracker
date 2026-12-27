@@ -1,139 +1,153 @@
 ---
 name: LoL Pick Tracker
-description: A focused route analysis board for League of Legends pick-order swaps.
+description: A dark match-analysis workspace for reviewing League of Legends pick-order swaps.
 colors:
-  bg: "#11181e"
-  bg-elevated: "#172129"
-  surface: "#1c2831"
-  surface-raised: "#26343e"
-  border: "#33424d"
-  border-strong: "#4a5b66"
-  text: "#f0f2ee"
-  text-secondary: "#b6c0be"
-  text-muted: "#95a19f"
-  accent: "#d7bb75"
-  positive: "#70cfad"
-  negative: "#ec9184"
-  warning: "#e5c47a"
+  night: "#061316"
+  deep-ink: "#091a1f"
+  petrol: "#102b32"
+  panel: "#0c2026"
+  raised: "#173941"
+  border: "#29434a"
+  paper: "#eef5f1"
+  mist: "#9ab0ad"
+  coral: "#ff7058"
+  coral-deep: "#df5745"
+  mint: "#bde3d0"
+  amber: "#edc479"
 typography:
   display:
-    fontFamily: "Segoe UI Variable, Segoe UI, system-ui, sans-serif"
-    fontSize: "34px"
-    fontWeight: 650
-    lineHeight: 1.12
-    letterSpacing: "-0.04em"
+    fontFamily: "Space Grotesk, Segoe UI, sans-serif"
+    fontSize: "48px"
+    fontWeight: 600
+    lineHeight: 1.04
+    letterSpacing: "-0.055em"
   title:
-    fontFamily: "Segoe UI Variable, Segoe UI, system-ui, sans-serif"
+    fontFamily: "Space Grotesk, Segoe UI, sans-serif"
     fontSize: "17px"
-    fontWeight: 630
-    lineHeight: 1.3
+    fontWeight: 600
+    lineHeight: 1.25
+    letterSpacing: "-0.03em"
   body:
-    fontFamily: "Segoe UI Variable, Segoe UI, system-ui, sans-serif"
+    fontFamily: "DM Sans, Segoe UI, sans-serif"
     fontSize: "14px"
     fontWeight: 400
     lineHeight: 1.5
+  label:
+    fontFamily: "DM Sans, Segoe UI, sans-serif"
+    fontSize: "10px"
+    fontWeight: 600
+    lineHeight: 1.4
   data:
-    fontFamily: "ui-monospace, SF Mono, Menlo, Consolas, monospace"
-    fontSize: "11px"
+    fontFamily: "ui-monospace, SF Mono, Consolas, monospace"
+    fontSize: "10px"
     fontWeight: 500
     lineHeight: 1.5
 rounded:
-  sm: "8px"
-  md: "12px"
+  square: "3px"
+  small: "7px"
+  panel: "10px"
 spacing:
   compact: "8px"
-  section: "18px"
-  page: "20px"
+  section: "16px"
+  page: "24px"
 components:
-  button-primary:
-    backgroundColor: "{colors.accent}"
-    textColor: "{colors.bg}"
-    rounded: "{rounded.sm}"
+  primary-action:
+    backgroundColor: "{colors.coral}"
+    textColor: "{colors.night}"
+    rounded: "{rounded.square}"
     height: "38px"
-  analysis-panel:
-    backgroundColor: "{colors.surface}"
-    textColor: "{colors.text}"
-    rounded: "{rounded.md}"
-    padding: "20px"
+  analysis-surface:
+    backgroundColor: "{colors.panel}"
+    textColor: "{colors.paper}"
+    rounded: "{rounded.panel}"
+    padding: "21px 23px"
 ---
 
 # Design System: LoL Pick Tracker
 
 ## Overview
-**Creative North Star: Route Analysis Board**
+**Creative North Star: The Night Match Lab**
 
-The interface should feel like a compact match lab built around one question: what changed for the ally who received the later pick, and what did the opposing laner do in response? Put the observed result first, then make the evidence easy to inspect without implying that a swap caused a win or loss.
+The desktop app borrows the site's deep petrol identity, coral action color, mint evidence color, geometric display type, and restrained rule work. The desktop version turns those ingredients into a night match lab: a full-width navigation masthead and broad comparison surfaces sit against a nearly black teal canvas. It is designed for competitive players who scan the result first and open the timeline and match record only when the evidence needs inspection.
 
-Charcoal and mineral slate carry the workspace. Brass marks pick phases and key emphasis; mint and coral distinguish ally and enemy performance. Tables, checkpoint cards, and the match review share a clear comparison grammar so the player can move from aggregate patterns to one match without relearning the interface.
+The visual change is structural as well as chromatic. The app uses a top navigation bar, flat data regions, narrow coral markers, large typographic outcome values, and thin petrol rules. The match review gives the ally and enemy independent color tracks. Coral identifies an action or accepted-swap group; mint identifies allied performance and the evidence that supports it. The interface stays local, observational, bilingual, and legible without a network connection.
 
 **Key Characteristics:**
-- Evidence and sample counts stay close to every conclusion.
-- Ally and enemy series use distinct semantic colors.
-- Secondary totals remain available without competing with the main comparison.
-- English and Brazilian Portuguese use the same layouts and hierarchy.
+- Near-black petrol canvas with deep teal surfaces, not neutral graphite cards.
+- Coral and mint are large, purposeful parts of the app's identity.
+- Site typography is bundled locally in the desktop app.
+- Flat comparison boards and table rules replace repeated rounded KPI tiles.
+- Sample counts stay close to result rates; missing results stay missing.
 
 ## Colors
-The palette uses mineral dark surfaces and bone text, with restrained brass for pick-order emphasis and separate semantic colors for lane comparison.
+The palette takes the site's ink, coral, and mint, then moves the light surfaces into deep petrol for the desktop workspace.
 
 ### Primary
-- **Brass** (#d7bb75): Pick phases, primary actions, and the main comparison emphasis.
-- **Ally Mint** (#70cfad): The swapped-to ally series and positive values.
-- **Enemy Coral** (#ec9184): The lane opponent series and negative values.
+- **Night Ink** (#061316): Main desktop canvas and deepest text-on-coral surface.
+- **Deep Ink** (#091a1f): Persistent top navigation and full-width chrome.
+- **Petrol** (#102b32): Dominant identity surface for the main impact board.
+- **Coral** (#ff7058): Primary actions, active navigation, and accepted-swap emphasis.
+- **Mint** (#bde3d0): Ally comparison series and positive lane deltas.
 
 ### Neutral
-- **Graphite** (#11181e): Application background.
-- **Raised Graphite** (#172129): Main content and dialog background.
-- **Mineral Slate** (#1c2831): Panels and primary cards.
-- **Slate Lift** (#26343e): Raised surfaces and chart cards.
-- **Bone** (#f0f2ee): Primary text.
-- **Mist** (#b6c0be): Secondary text.
-- **Muted Mist** (#95a19f): Supporting labels and placeholders.
+- **Panel Ink** (#0c2026): Panels and secondary work regions.
+- **Raised Petrol** (#173941): Chart surfaces and selected content.
+- **Petrol Rule** (#29434a): Table and section dividers.
+- **Paper** (#eef5f1): Primary text.
+- **Mist** (#9ab0ad): Supporting labels and metadata.
+- **Amber** (#edc479): Pending or incomplete collector states.
 
 ### Named Rules
-**The Evidence First Rule.** Keep the sample count and the comparison basis visible next to any result summary.
+**The Site DNA Rule.** Keep the site's dark ink, coral mark, mint evidence, and geometric typography visible in the app shell and every screen.
+
+**The Compare In Color Rule.** Ally evidence is mint; enemy evidence is coral. Keep these colors distinct in charts, matchup summaries, and lane deltas.
 
 ## Typography
-**Display / Body / Label-Mono Fonts:** Segoe UI Variable, Segoe UI, system-ui, sans-serif for interface text; ui-monospace, SF Mono, Menlo, Consolas, monospace for technical values.
+**Display / Body / Label-Mono Fonts:** Locally bundled Space Grotesk for the wordmark, headings, and measured outcome values; locally bundled DM Sans for body copy and controls; system monospace only for file paths and technical detail.
 
 ### Hierarchy
-- **Display** (650, 26–34px, 1.12 line height, -0.04em tracking): Page headings.
-- **Title** (630, 15–18px, 1.3 line height): Panels and key metric groups.
-- **Body** (400, 14px, 1.5 line height): Explanatory copy and controls.
-- **Label** (560–650, 10–12px): Table headings, statuses, and metadata.
-- **Data** (500–700, 11–12px): Paths, checkpoint deltas, and compact technical values.
+- **Display** (600, 31–48px, 1.04 line height, -0.055em tracking): Page titles and the primary comparison.
+- **Title** (600, 15–19px, 1.25 line height, -0.03em tracking): Section titles and data headings.
+- **Body** (400–600, 11–14px, 1.5 line height): Explanations, filters, and forms.
+- **Label** (600–700, 9–11px): Table headings, field labels, and status names.
+- **Data** (500–600, 10–12px): Technical paths and exact data where monospaced digits improve scanning.
 
 ## Layout
-The desktop shell keeps a compact persistent sidebar beside a vertically scrolling content area. Content uses a centered maximum width of 1380px and a 20px section rhythm, with 48px horizontal padding on wide screens and 14px on narrow screens. Data tables scroll horizontally when their columns cannot fit without losing information. At 980px the settings columns stack; at 680px comparison cards and settings fields stack for narrow layouts.
+The application uses a sticky full-width top bar with the product mark, four navigation items, and a local-data indicator. Main content uses a 1540px maximum width and 24px section spacing. The overview opens with one broad swap-outcome board; secondary totals and recent matches follow. History and lane-impact tables retain their columns inside explicit horizontal scroll regions. Settings stack status, configuration, and storage regions when the viewport is below 1050px. At 700px, navigation becomes a horizontally scrollable second row and review details stack for narrow screens.
 
 ## Elevation & Depth
-Panels use tonal layering first, with a quiet ambient shadow on the main surface. The impact board can use a restrained radial brass tint to call attention to the central comparison. Dialogs sit above a blurred dark backdrop; their masthead remains visible while the review scrolls.
+Use color fields and thin rules to separate regions; avoid soft card shadows. The review dialog uses one deep shadow over a near-black backdrop. The top bar is a solid surface, not decorative glass.
 
-**Shadow Vocabulary:** `0 8px 28px rgba(0, 0, 0, 0.13)` for panels and `0 16px 44px rgba(0, 0, 0, 0.28)` for dialogs.
+**Shadow Vocabulary:** `0 24px 80px rgba(0, 0, 0, 0.65)` for the match review dialog only.
 
 ## Shapes
-Use 8px for controls, compact cards, and tags; use 12px for primary panels. Borders are thin mineral slate lines. Semantic colors belong to data and status, not decorative gradients.
+Use square 3px corners for primary controls and badges, 7px for compact input groups, and 10px for larger panels. Keep rules thin and petrol-toned. A strong coral edge appears only when it marks active navigation or the main analysis board.
 
 ## Components
-**Primary actions** use a brass fill, dark text, 38px minimum height, and a clear keyboard focus ring. Disabled actions remain subdued and must retain readable labels.
+**Top navigation** uses a deep ink band, local product mark, standard page buttons, and a coral underline for the selected page. The local-data status sits at the far end of the bar.
 
-**Analysis panels** use slate surfaces, 20px padding, and a concise heading with explanatory text directly below. The impact board gets a brass edge and shows accepted-swap and comparison groups with sample sizes.
+**Impact board** spans the content area with petrol fill, one coral top marker, and two unboxed comparison columns separated by a rule. Each result rate stays beside its known-result count.
 
-**Tables** use a raised slate header, compact labels, tabular numeric values, and a visible horizontal scroll area when required. Match rows expose the full row as a keyboard-focusable review target.
+**Data tables** use thin horizontal rules and a raised petrol header. The real table remains intact, and the scroll region makes extra columns available without squeezing values.
 
-**Review dialog** uses a sticky match masthead and groups the lane matchup, draft sequence, swap outcome, objectives, scoreboard, and timeline evidence into clearly separated sections.
+**Review dialog** uses a sticky deep ink masthead. Ally and enemy matchup summaries and timeline lines use mint and coral, respectively. Checkpoint cards remain flat and keep missing values visibly missing.
 
-**Settings** separates current League/collector status, editable preferences, and local storage paths. Unsaved changes and save feedback are visible beside the relevant controls.
+**Primary actions** are coral with near-black text. Secondary actions are transparent with a petrol border. Both have visible focus states and usable disabled states.
+
+**Settings** show client readiness first, then editable preferences, then local data paths. Unsaved changes, save success, and save errors appear in context.
 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** put accepted-swap and comparison win rates with their known-result sample counts.
-- **Do** use mint for the swapped-to ally and coral for the lane opponent in timeline charts.
-- **Do** preserve English and Brazilian Portuguese, local storage behavior, and Tauri affordances.
-- **Do** keep a keyboard-visible focus ring on actionable controls and match rows.
+- **Do** keep the top navigation and deep petrol world consistent across all screens.
+- **Do** use coral for active actions and mint for allied evidence.
+- **Do** bundle Space Grotesk and DM Sans so the app renders its identity offline.
+- **Do** keep each sample count beside the rate it qualifies.
+- **Do** preserve local data, English and Brazilian Portuguese, and all current League client workflows.
 
 ### Don't:
-- **Don't** present observational comparisons as causal proof that a swap created a result.
-- **Don't** hide sample counts or silently substitute missing values with zero.
-- **Don't** use the same color for ally and enemy timeline series.
-- **Don't** require a network font or service for the interface to render.
+- **Don't** return to graphite-and-gold cards as the main screen language.
+- **Don't** use the same semantic color for ally and enemy performance.
+- **Don't** present observational associations as proof that a swap caused a match result.
+- **Don't** hide missing match values behind zeroes.
+- **Don't** load interface fonts from the network at runtime.

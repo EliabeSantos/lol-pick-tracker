@@ -1,95 +1,108 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-27T16:45:00Z",
+  "generatedAt": "2026-12-27T21:26:36Z",
   "title": "Design System: LoL Pick Tracker",
   "extensions": {
     "shadows": [
       {
-        "name": "panel-ambient",
-        "value": "0 8px 28px rgba(0, 0, 0, 0.13)",
-        "purpose": "Separate the primary analysis panels from the graphite workspace."
-      },
-      {
-        "name": "dialog",
-        "value": "0 16px 44px rgba(0, 0, 0, 0.28)",
-        "purpose": "Lift the match review above its darkened backdrop."
+        "name": "review-dialog",
+        "value": "0 24px 80px rgba(0, 0, 0, 0.65)",
+        "purpose": "Lift the match review above the dimmed desktop workspace."
       }
     ],
     "breakpoints": [
       {
-        "name": "settings-stack",
-        "value": "980px"
+        "name": "compact-shell",
+        "value": "1050px"
       },
       {
-        "name": "compact-layout",
-        "value": "680px"
+        "name": "mobile-navigation",
+        "value": "700px"
+      },
+      {
+        "name": "narrow-phone",
+        "value": "420px"
       }
     ]
   },
   "components": [
     {
+      "name": "Desktop Masthead",
+      "kind": "nav",
+      "description": "Deep ink navigation with coral site mark and active underline.",
+      "html": "<header class=\"ds-masthead\"><b class=\"ds-mark\">|||</b><strong>LoL Pick Tracker</strong><nav><button aria-current=\"page\">Overview</button><button>History</button><button>Statistics</button><button>Settings</button></nav></header>",
+      "css": ".ds-masthead { display: flex; align-items: center; gap: 24px; min-height: 76px; padding: 0 28px; color: #eef5f1; background: #091a1f; border-bottom: 1px solid rgba(189, 227, 208, .12); font: 600 12px 'DM Sans', sans-serif; } .ds-mark { padding: 7px; color: #061316; background: #ff7058; font: 700 16px 'Space Grotesk', sans-serif; } .ds-masthead nav { display: flex; gap: 5px; margin-left: auto; } .ds-masthead button { min-height: 76px; padding: 0 12px; border: 0; border-bottom: 3px solid transparent; color: #9ab0ad; background: transparent; font: inherit; } .ds-masthead button[aria-current] { border-bottom-color: #ff7058; color: #eef5f1; } .ds-masthead button:focus-visible { outline: 3px solid rgba(255, 112, 88, .38); outline-offset: -3px; }"
+    },
+    {
+      "name": "Swap Comparison Board",
+      "kind": "custom",
+      "description": "Wide petrol surface comparing results with known sample counts.",
+      "html": "<section class=\"ds-board\"><h2>Win rate by swap outcome</h2><div><p>After accepted swap</p><strong>61%</strong><small>18 known results</small></div><div><p>Without accepted swap</p><strong>53%</strong><small>42 known results</small></div></section>",
+      "css": ".ds-board { padding: 24px 28px; border: 1px solid #31525a; border-top: 3px solid #ff7058; border-radius: 3px; color: #eef5f1; background: #102b32; font-family: 'DM Sans', sans-serif; } .ds-board h2 { margin: 0 0 18px; font: 600 19px 'Space Grotesk', sans-serif; } .ds-board > div { display: inline-grid; gap: 4px; width: 48%; padding: 12px 20px 8px 0; } .ds-board > div + div { padding-left: 24px; border-left: 1px solid rgba(189, 227, 208, .22); } .ds-board p, .ds-board small { margin: 0; color: #9ab0ad; font-size: 10px; } .ds-board strong { color: #ff7058; font: 600 54px/1 'Space Grotesk', sans-serif; letter-spacing: -.06em; } .ds-board > div + div strong { color: #bde3d0; }"
+    },
+    {
       "name": "Primary Action",
       "kind": "button",
-      "refersTo": "button-primary",
-      "description": "Brass action for saving settings and exporting analysis.",
-      "html": "<button class=\"ds-button-primary\">Save changes</button>",
-      "css": ".ds-button-primary { min-height: 38px; padding: 0 14px; border: 1px solid #d7bb75; border-radius: 8px; background: #d7bb75; color: #11181e; font: 620 14px 'Segoe UI', system-ui, sans-serif; cursor: pointer; } .ds-button-primary:hover { filter: brightness(1.06); } .ds-button-primary:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(215, 187, 117, .4); } .ds-button-primary:active { transform: translateY(1px); }"
+      "refersTo": "primary-action",
+      "description": "Square coral action for saving or exporting.",
+      "html": "<button class=\"ds-action\">Save settings</button>",
+      "css": ".ds-action { min-height: 38px; padding: 0 14px; border: 1px solid transparent; border-radius: 3px; color: #061316; background: #ff7058; font: 700 11px 'DM Sans', sans-serif; cursor: pointer; } .ds-action:hover { background: #ff8874; } .ds-action:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(255, 112, 88, .38); } .ds-action:active { transform: translateY(1px); }"
     },
     {
-      "name": "Analysis Panel",
-      "kind": "card",
-      "refersTo": "analysis-panel",
-      "description": "Slate panel for comparisons, statistics, and settings groups.",
-      "html": "<section class=\"ds-panel\"><h2>Lane comparison</h2><p>Observed results and samples</p></section>",
-      "css": ".ds-panel { padding: 20px; border: 1px solid #33424d; border-radius: 12px; background: linear-gradient(145deg, #23313a, #19242c); color: #f0f2ee; box-shadow: 0 8px 28px rgba(0, 0, 0, .13); } .ds-panel h2 { margin: 0; font: 630 17px/1.3 'Segoe UI', system-ui, sans-serif; } .ds-panel p { color: #b6c0be; }"
-    },
-    {
-      "name": "Connection Status",
-      "kind": "chip",
-      "description": "Compact online/offline indicator for League client status.",
-      "html": "<span class=\"ds-status ds-status--online\"><i></i>League detected</span>",
-      "css": ".ds-status { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid #33424d; border-radius: 99px; color: #b6c0be; font: 600 11px 'Segoe UI', system-ui, sans-serif; } .ds-status i { width: 7px; height: 7px; border-radius: 50%; background: #95a19f; } .ds-status--online { border-color: rgba(112, 207, 173, .3); background: rgba(112, 207, 173, .13); color: #70cfad; } .ds-status--online i { background: #70cfad; }"
-    },
-    {
-      "name": "Impact Group",
+      "name": "Lane Chart",
       "kind": "custom",
-      "description": "Win rate and sample count for one side of the swap comparison.",
-      "html": "<article class=\"ds-impact\"><span>After accepted swap · 18 matches</span><strong>61%</strong><div><i></i></div></article>",
-      "css": ".ds-impact { padding: 16px 18px; border: 1px solid rgba(112, 207, 173, .32); border-radius: 9px; background: rgba(12, 20, 25, .32); color: #f0f2ee; } .ds-impact span { color: #b6c0be; font: 12px 'Segoe UI', system-ui, sans-serif; } .ds-impact strong { display: block; margin-top: 8px; color: #70cfad; font: 650 38px/1 'Segoe UI', system-ui, sans-serif; letter-spacing: -.04em; } .ds-impact div { height: 5px; margin-top: 13px; border-radius: 99px; background: rgba(255, 255, 255, .09); } .ds-impact i { display: block; width: 61%; height: 100%; border-radius: inherit; background: #70cfad; }"
+      "description": "Timeline legend uses mint for the ally and coral for the lane opponent.",
+      "html": "<figure class=\"ds-chart\"><figcaption>Gold <i>Ally</i> <i>Opponent</i></figcaption><svg viewBox=\"0 0 240 60\"><path d=\"M0 45 80 30 160 35 240 10\"/><path d=\"M0 50 80 42 160 20 240 30\"/></svg></figure>",
+      "css": ".ds-chart { padding: 11px 12px; border: 1px solid #29434a; color: #eef5f1; background: #0c2026; } .ds-chart figcaption { display: flex; gap: 12px; font: 600 11px 'Space Grotesk', sans-serif; } .ds-chart i { color: #bde3d0; font: 400 9px 'DM Sans', sans-serif; } .ds-chart i:last-child { color: #ff7058; } .ds-chart svg { display: block; width: 100%; } .ds-chart path { fill: none; stroke: #bde3d0; stroke-width: 2; } .ds-chart path + path { stroke: #ff7058; }"
+    },
+    {
+      "name": "Client Status",
+      "kind": "chip",
+      "description": "Small local status for the League client and collector.",
+      "html": "<span class=\"ds-status\"><i></i>League detected</span>",
+      "css": ".ds-status { display: inline-flex; align-items: center; gap: 7px; padding: 6px 9px; border: 1px solid rgba(189, 227, 208, .32); color: #bde3d0; font: 600 9px 'DM Sans', sans-serif; } .ds-status i { width: 7px; height: 7px; border-radius: 50%; background: #78c6a0; }"
     }
   ],
   "narrative": {
-    "northStar": "Route Analysis Board",
-    "overview": "The interface should feel like a compact match lab built around one question: what changed for the ally who received the later pick, and what did the opposing laner do in response? Put the observed result first, then make the evidence easy to inspect without implying that a swap caused a win or loss. Charcoal and mineral slate carry the workspace. Brass marks pick phases and key emphasis; mint and coral distinguish ally and enemy performance. Tables, checkpoint cards, and the match review share a clear comparison grammar so the player can move from aggregate patterns to one match without relearning the interface.",
+    "northStar": "The Night Match Lab",
+    "overview": "The desktop app borrows the site's deep petrol identity, coral action color, mint evidence color, geometric display type, and restrained rule work. The desktop version turns those ingredients into a night match lab: a full-width navigation masthead and broad comparison surfaces sit against a nearly black teal canvas. It is designed for competitive players who scan the result first and open the timeline and match record only when the evidence needs inspection. The visual change is structural as well as chromatic. The app uses a top navigation bar, flat data regions, narrow coral markers, large typographic outcome values, and thin petrol rules. The match review gives the ally and enemy independent color tracks. Coral identifies an action or accepted-swap group; mint identifies allied performance and the evidence that supports it. The interface stays local, observational, bilingual, and legible without a network connection.",
     "keyCharacteristics": [
-      "Evidence and sample counts stay close to every conclusion.",
-      "Ally and enemy series use distinct semantic colors.",
-      "Secondary totals remain available without competing with the main comparison.",
-      "English and Brazilian Portuguese use the same layouts and hierarchy."
+      "Near-black petrol canvas with deep teal surfaces, not neutral graphite cards.",
+      "Coral and mint are large, purposeful parts of the app's identity.",
+      "Site typography is bundled locally in the desktop app.",
+      "Flat comparison boards and table rules replace repeated rounded KPI tiles.",
+      "Sample counts stay close to result rates; missing results stay missing."
     ],
     "rules": [
       {
-        "name": "The Evidence First Rule",
-        "body": "Keep the sample count and the comparison basis visible next to any result summary.",
+        "name": "The Site DNA Rule",
+        "body": "Keep the site's dark ink, coral mark, mint evidence, and geometric typography visible in the app shell and every screen.",
+        "section": "colors"
+      },
+      {
+        "name": "The Compare In Color Rule",
+        "body": "Ally evidence is mint; enemy evidence is coral. Keep these colors distinct in charts, matchup summaries, and lane deltas.",
         "section": "colors"
       }
     ],
     "dos": [
-      "Do put accepted-swap and comparison win rates with their known-result sample counts.",
-      "Do use mint for the swapped-to ally and coral for the lane opponent in timeline charts.",
-      "Do preserve English and Brazilian Portuguese, local storage behavior, and Tauri affordances.",
-      "Do keep a keyboard-visible focus ring on actionable controls and match rows."
+      "Do keep the top navigation and deep petrol world consistent across all screens.",
+      "Do use coral for active actions and mint for allied evidence.",
+      "Do bundle Space Grotesk and DM Sans so the app renders its identity offline.",
+      "Do keep each sample count beside the rate it qualifies.",
+      "Do preserve local data, English and Brazilian Portuguese, and all current League client workflows."
     ],
     "donts": [
-      "Don't present observational comparisons as causal proof that a swap created a result.",
-      "Don't hide sample counts or silently substitute missing values with zero.",
-      "Don't use the same color for ally and enemy timeline series.",
-      "Don't require a network font or service for the interface to render."
+      "Don't return to graphite-and-gold cards as the main screen language.",
+      "Don't use the same semantic color for ally and enemy performance.",
+      "Don't present observational associations as proof that a swap caused a match result.",
+      "Don't hide missing match values behind zeroes.",
+      "Don't load interface fonts from the network at runtime."
     ]
   },
   "designMdFingerprint": {
     "algorithm": "sha256",
     "normalization": "lf-v1",
-    "digest": "fe23db17fe224242acd5c265fe10cf61dd589d8853746c155378be6886ef1a72"
+    "digest": "88952468ad5da17697bd4f044c4bdde9489d947422dac8885b6dcf4ba182d6b4"
   }
 }
