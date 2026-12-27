@@ -3,86 +3,88 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#f4f3ed" />
-    <meta name="description" content="Descubra se ceder uma escolha mais tardia ao seu aliado se relaciona com vantagem na rota e vitórias. Baixe o LoL Pick Tracker gratuitamente." />
-    <title>LoL Pick Tracker — descubra o impacto do last pick</title>
+    <meta name="theme-color" content="#102b32" />
+    <meta name="description" content="Registre trocas de draft no League of Legends e descubra como elas se relacionam com vantagem na rota e resultado. Baixe grátis para Windows." />
+    <title>LoL Pick Tracker — transforme trocas em dados</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <header class="site-header shell">
-      <a class="wordmark" href="./" aria-label="LoL Pick Tracker — início">
-        <span class="wordmark__symbol" aria-hidden="true"><span></span><span></span><span></span></span>
-        <span>LoL Pick Tracker</span>
-      </a>
-      <nav class="main-nav" aria-label="Navegação principal">
-        <a href="#analise">O que você descobre</a>
-        <a href="#como-funciona">Como funciona</a>
-        <a href="./privacy.html">Privacidade</a>
-        <a class="language-link" href="./en.html" lang="en">EN</a>
-        <a class="button button--nav" href="https://github.com/EliabeSantos/lol-pick-tracker/releases/latest">Baixar grátis <span aria-hidden="true">↗</span></a>
-      </nav>
+    <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+    <header class="site-header">
+      <div class="shell header-inner">
+        <a class="brand" href="./" aria-label="LoL Pick Tracker — início"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>LoL Pick<span class="brand-light">Tracker</span></span></a>
+        <nav class="main-nav" aria-label="Navegação principal">
+          <a href="#analise">O que você mede</a>
+          <a href="#funciona">Como funciona</a>
+          <a href="#duvidas">Dúvidas</a>
+          <a class="lang-link" href="./en.html" lang="en">EN</a>
+          <a class="button button--nav" href="https://github.com/EliabeSantos/lol-pick-tracker/releases/latest">Baixar grátis <svg class="action-icon" aria-hidden="true" viewBox="0 0 12 12"><path d="M2 10 10 2M3 2h7v7" /></svg></a>
+        </nav>
+      </div>
     </header>
 
-    <main>
-      <section class="hero shell">
-        <div class="hero__copy">
-          <p class="eyebrow"><span class="eyebrow__spark" aria-hidden="true">✳</span> PARA QUEM PENSA NO JOGO DEPOIS DO GG</p>
-          <h1>Seu aliado pediu o last pick.<br /><em>Valeu a pena?</em></h1>
-          <p class="hero__description">O LoL Pick Tracker transforma trocas do draft em perguntas que você consegue responder: o aliado ganhou vantagem na rota? O time venceu mais?</p>
-          <div class="hero__actions">
-            <a class="button button--primary" href="https://github.com/EliabeSantos/lol-pick-tracker/releases/latest">Baixar para Windows <span aria-hidden="true">↗</span></a>
-            <a class="button button--text" href="#como-funciona">Entenda em 30 segundos <span aria-hidden="true">↓</span></a>
+    <main id="conteudo">
+      <section class="hero shell" aria-labelledby="hero-title">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="eyebrow-mark" aria-hidden="true"></span> DRAFT, AGORA COM HISTÓRICO</p>
+          <h1 id="hero-title">Seu last pick<br />tem impacto.<br /><em>Meça.</em></h1>
+          <p class="hero-lede">Veja se a troca ajudou seu aliado na rota e como as partidas com trocas terminaram. O Tracker acompanha o draft e organiza os dados para você revisar depois.</p>
+          <div class="hero-actions">
+            <a class="button button--primary" href="https://github.com/EliabeSantos/lol-pick-tracker/releases/latest">Baixar para Windows <svg class="action-icon" aria-hidden="true" viewBox="0 0 12 12"><path d="M2 10 10 2M3 2h7v7" /></svg></a>
+            <a class="text-link" href="#analise">Veja o que você vai descobrir <svg class="action-icon action-icon--down" aria-hidden="true" viewBox="0 0 12 12"><path d="M6 1v9M2 6l4 4 4-4" /></svg></a>
           </div>
-          <div class="hero__fineprint"><span class="fineprint__check" aria-hidden="true">✓</span> Gratuito · sem login obrigatório · seus dados ficam no seu computador</div>
+          <ul class="proof-list" aria-label="Informações do aplicativo">
+            <li><span aria-hidden="true">✓</span> Grátis e de código aberto</li>
+            <li><span aria-hidden="true">✓</span> Sem conta obrigatória</li>
+            <li><span aria-hidden="true">✓</span> Histórico armazenado no PC</li>
+          </ul>
         </div>
 
-        <div class="hero-art" role="img" aria-label="Prévia ilustrativa de uma análise de rota, com comparação de ouro, tropas e experiência entre um aliado e seu oponente">
-          <div class="art-glow art-glow--lime"></div>
-          <div class="art-glow art-glow--blue"></div>
-          <div class="product-window">
-            <div class="window-bar"><span class="window-dots"><i></i><i></i><i></i></span><span>LOLPICKTRACKER / MATCH REVIEW</span><span class="window-mark">LPT</span></div>
-            <div class="window-body">
-              <aside class="window-sidebar" aria-hidden="true"><span class="sidebar-logo">L</span><i class="side-icon side-icon--active">⌂</i><i class="side-icon">▥</i><i class="side-icon">◷</i><i class="side-icon">⚙</i></aside>
-              <div class="review-content">
-                <div class="review-heading"><div><span class="micro-label">REVIEW DA PARTIDA</span><h2>Impacto na rota</h2></div><span class="review-pill"><i></i> TROCA ACEITA</span></div>
-                <div class="versus-row"><div class="player-chip"><span class="avatar avatar--ally">A</span><span><b>Seu aliado</b><small>TOP · escolha tardia</small></span></div><span class="versus">VS</span><div class="player-chip"><span class="avatar avatar--rival">O</span><span><b>Oponente</b><small>TOP · escolha anterior</small></span></div></div>
-                <div class="chart-panel"><div class="chart-title"><b>Desenvolvimento na rota</b><span>OURO · CS · XP</span></div><div class="fake-chart" aria-hidden="true"><div class="chart-grid"></div><svg viewBox="0 0 460 126" preserveAspectRatio="none"><defs><linearGradient id="chart-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#c9ed70"/><stop offset="1" stop-color="#c9ed70" stop-opacity="0"/></linearGradient></defs><path class="chart-area" d="M0 103 C42 96 54 87 92 91 S146 76 184 83 S235 54 276 66 S335 51 366 46 S424 34 460 20 L460 126 L0 126Z"/><path class="chart-line chart-line--ally" d="M0 103 C42 96 54 87 92 91 S146 76 184 83 S235 54 276 66 S335 51 366 46 S424 34 460 20"/><path class="chart-line chart-line--other" d="M0 115 C48 108 61 100 93 105 S146 97 184 98 S238 86 276 91 S332 82 366 79 S420 67 460 64"/></svg><span class="axis axis--start">INÍCIO</span><span class="axis axis--end">20 MIN</span></div><div class="chart-legend"><span><i class="legend-dot legend-dot--ally"></i> Aliado</span><span><i class="legend-dot legend-dot--other"></i> Oponente</span></div></div>
-                <div class="checkpoint-row"><div><span>10 MIN</span><b>Ouro <i></i> CS <i></i> XP</b></div><div><span>15 MIN</span><b>Ouro <i></i> CS <i></i> XP</b></div><div><span>20 MIN</span><b>Ouro <i></i> CS <i></i> XP</b></div></div>
-                <div class="review-foot"><span>Prévia ilustrativa · seus dados aparecem aqui</span><span class="foot-arrow">↗</span></div>
-              </div>
+        <div class="analysis-board" aria-label="Exemplo ilustrativo de estatísticas de trocas e vantagem na rota">
+          <div class="board-topline"><span class="board-brand"><span class="board-brand-mark" aria-hidden="true">L</span> PAINEL DE ANÁLISE</span><span class="board-status"><i></i> PRÉVIA</span></div>
+          <div class="board-title-row"><div><p class="board-kicker">O QUE ACONTECE DEPOIS DA TROCA?</p><h2>Rota e resultado</h2></div><span class="board-filter">TODAS AS ROTAS <span class="chevron" aria-hidden="true"></span></span></div>
+          <div class="board-stats">
+            <div class="board-stat board-stat--win"><span class="stat-label">VITÓRIAS · TROCA ACEITA</span><strong>52<span>%</span></strong><small>exemplo · 42 partidas</small><div class="stat-track"><i style="width:52%"></i></div></div>
+            <div class="board-stat"><span class="stat-label">VANTAGEM NA ROTA</span><strong>+160</strong><small>ouro aos 15 min · exemplo</small><div class="lane-mini" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+          </div>
+          <div class="board-chart">
+            <div class="chart-heading"><div><strong>Trocas aceitas × recusadas</strong><span>Taxa de vitória por resultado</span></div><span class="chart-legend"><i></i> Aceita <i class="legend-muted"></i> Recusada</span></div>
+            <div class="bar-compare" role="img" aria-label="Gráfico demonstrativo: trocas aceitas 52 por cento, recusadas 47 por cento. Valores fictícios.">
+              <div class="bar-row"><span>Aceita</span><div class="bar-rail"><i class="bar-fill" style="width:52%"></i></div><b>52%</b></div>
+              <div class="bar-row"><span>Recusada</span><div class="bar-rail"><i class="bar-fill bar-fill--muted" style="width:47%"></i></div><b>47%</b></div>
             </div>
+            <div class="chart-foot"><span>Compare grupos com a quantidade de partidas em contexto.</span><span>42 / 17 partidas</span></div>
           </div>
-          <div class="floating-note floating-note--top"><span class="note-icon">↔</span><span><b>Troca registrada</b><small>Pedido e resposta</small></span></div>
-          <div class="floating-note floating-note--bottom"><span class="note-icon note-icon--win">⌁</span><span><b>Aliado × oponente</b><small>Mesma rota. Comparação justa.</small></span></div>
-          <span class="art-caption">UMA PRÉVIA DA SUA REVIEW</span>
+          <div class="board-bottom"><span class="demo-tag"><i aria-hidden="true">i</i> DADOS FICTÍCIOS, APENAS PARA DEMONSTRAÇÃO</span><a href="#analise">Como ler esses dados <svg class="action-icon" aria-hidden="true" viewBox="0 0 12 12"><path d="M2 10 10 2M3 2h7v7" /></svg></a></div>
+        </div>
+        <span class="hero-side-note" aria-hidden="true">DRAFT / REVIEW / REPEAT</span>
+      </section>
+
+      <section class="truth-band" aria-label="Como interpretar as análises"><div class="shell truth-inner"><span class="truth-symbol" aria-hidden="true">≠</span><p><strong>Uma relação não prova causa.</strong> O app organiza suas partidas para você observar padrões, com contagens visíveis e contexto de rota.</p><a href="#duvidas">Entenda os dados <svg class="action-icon" aria-hidden="true" viewBox="0 0 12 12"><path d="M2 10 10 2M3 2h7v7" /></svg></a></div></section>
+
+      <section class="section shell analysis-section" id="analise">
+        <div class="section-head"><div><p class="eyebrow eyebrow--dark">O DRAFT É UMA DECISÃO. O HISTÓRICO MOSTRA O RESTO.</p><h2>Descubra o custo<br />e o valor de cada troca.</h2></div><p class="section-intro">Não fique só no “acho que ajudou”. Relembre quem pediu, o que aconteceu na rota do aliado e como terminou a partida.</p></div>
+        <div class="feature-story">
+          <article class="feature-main"><div class="feature-visual feature-visual--lane" aria-hidden="true"><div class="lane-label lane-label--ally"><span>ALIADO</span><b>TOP</b></div><div class="lane-path"><i class="path-mid"></i><i class="path-point path-point--one"></i><i class="path-point path-point--two"></i><i class="path-point path-point--three"></i><span>10 MIN</span><span>15 MIN</span><span>20 MIN</span></div><div class="lane-label lane-label--enemy"><span>OPONENTE</span><b>TOP</b></div><div class="delta-badge">ALIADO × ADVERSÁRIO</div></div><p class="feature-index">01 / VANTAGEM DE ROTA</p><h3>A troca abriu espaço para seu aliado?</h3><p>Compare o jogador que recebeu a troca com o adversário da mesma rota. Veja ouro, tropas e experiência em marcos da partida, além de objetivos quando os dados estiverem disponíveis.</p></article>
+          <div class="feature-side">
+            <article class="feature-small"><div class="feature-visual feature-visual--outcome" aria-hidden="true"><span class="outcome-line"></span><span class="outcome-node outcome-node--a">ACEITA</span><span class="outcome-node outcome-node--b">RECUSADA</span><span class="outcome-dot outcome-dot--a"></span><span class="outcome-dot outcome-dot--b"></span></div><p class="feature-index">02 / RESULTADO DA PARTIDA</p><h3>Compare com contagem, não só percentual.</h3><p>Veja como terminaram as partidas com trocas aceitas, recusadas ou sem pedido.</p></article>
+            <article class="feature-small feature-small--context"><div class="context-stamp" aria-hidden="true"><span>FILA</span><span>ROTA</span><span>CAMPEÃO</span><span>ORDEM</span></div><p class="feature-index">03 / CONTEXTO DO DRAFT</p><h3>Encontre os cenários que fazem diferença.</h3><p>Explore seus registros por rota, campeão, lado, fila e ordem de escolha.</p></article>
+          </div>
         </div>
       </section>
 
-      <section class="trust-strip" aria-label="Características do LoL Pick Tracker">
-        <div class="shell trust-strip__inner"><div><span class="trust-icon">01</span><b>Funciona sem conta</b><small>Use os recursos locais sem login Riot.</small></div><div><span class="trust-icon">02</span><b>Feito para depois da partida</b><small>Reveja padrões com calma, fora do jogo.</small></div><div><span class="trust-icon">03</span><b>Seus dados, no seu PC</b><small>Histórico e análises ficam armazenados localmente.</small></div></div>
+      <section class="workflow-section" id="funciona">
+        <div class="shell workflow-layout"><div class="workflow-copy"><p class="eyebrow">SEU FOCO FICA NO JOGO</p><h2>Jogue normalmente.<br /><em>Revise com contexto.</em></h2><p>O LoL Pick Tracker roda junto do cliente do League e registra as trocas para você consultar depois. A coleta depende dos dados que o cliente e a partida disponibilizam.</p><a class="button button--light" href="https://github.com/EliabeSantos/lol-pick-tracker/releases/latest">Baixar grátis <svg class="action-icon" aria-hidden="true" viewBox="0 0 12 12"><path d="M2 10 10 2M3 2h7v7" /></svg></a></div><ol class="workflow-steps"><li><span class="workflow-num">01</span><div><h3>Abra o Tracker com o League</h3><p>O app detecta o cliente local e acompanha a seleção de campeões.</p></div><span class="step-glyph" aria-hidden="true">CLIENT</span></li><li><span class="workflow-num">02</span><div><h3>Troque como de costume</h3><p>Pedidos enviados, recebidos e respostas entram no seu histórico.</p></div><span class="step-glyph" aria-hidden="true">SWAP</span></li><li><span class="workflow-num">03</span><div><h3>Veja a review após a partida</h3><p>Confira o desfecho, a rota e os dados que foram coletados.</p></div><span class="step-glyph" aria-hidden="true">REVIEW</span></li></ol></div>
       </section>
 
-      <section class="section shell" id="analise">
-        <div class="section-heading"><p class="eyebrow">MENOS ACHISMO. MAIS CONTEXTO.</p><h2>Uma troca muda a ordem.<br /><span>A análise mostra o que veio depois.</span></h2><p>Veja a performance do aliado que recebeu a troca contra o oponente da rota dele. Depois, compare com o resultado da equipe.</p></div>
-        <div class="insight-grid">
-          <article class="insight-card insight-card--feature"><span class="card-index">01 / ROTA</span><div class="insight-graphic lane-graphic" aria-hidden="true"><span class="lane-line"></span><span class="lane-dot lane-dot--one"></span><span class="lane-dot lane-dot--two"></span><span class="lane-dot lane-dot--three"></span><span class="lane-dot lane-dot--four"></span><span class="lane-label lane-label--top">ALIADO</span><span class="lane-label lane-label--bottom">OPONENTE</span></div><h3>O aliado saiu na frente?</h3><p>Compare ouro, tropas e experiência aos 10, 15 e 20 minutos, além de indicadores de torre e placas quando os dados estão disponíveis.</p></article>
-          <article class="insight-card"><span class="card-index">02 / RESULTADO</span><div class="insight-graphic outcome-graphic" aria-hidden="true"><span class="outcome-ring"><i></i></span><span class="outcome-label">ACEITA<br /><b>×</b><br />RECUSADA</span></div><h3>A troca se relaciona com vitórias?</h3><p>Explore resultados de trocas aceitas e recusadas, com contagem de partidas para colocar cada percentual em perspectiva.</p></article>
-          <article class="insight-card"><span class="card-index">03 / CONTEXTO</span><div class="insight-graphic context-graphic" aria-hidden="true"><span>FILA</span><span>ROTA</span><span>CAMPEÃO</span><span>ORDEM</span><span>LADO</span></div><h3>Em quais situações faz sentido?</h3><p>Investigue por rota, campeão, lado, fila e ordem de escolha. Os recortes ajudam a encontrar padrões sem prometer causalidade.</p></article>
-        </div>
-      </section>
+      <section class="faq-section shell" id="duvidas"><div class="faq-title"><p class="eyebrow eyebrow--dark">ANTES DE INSTALAR</p><h2>Perguntas diretas.</h2><p>O que você precisa saber antes de começar a registrar suas partidas.</p></div><div class="faq-list"><details><summary>O aplicativo é pago?</summary><p>Não. O LoL Pick Tracker é gratuito e de código aberto.</p></details><details><summary>Preciso fazer login na Riot?</summary><p>Não para os recursos locais atuais. O app usa o cliente local do League e guarda o histórico no computador. Uma integração opcional de conta ainda não está disponível.</p></details><details><summary>Ele garante que uma troca aumenta a chance de vitória?</summary><p>Não. O Tracker mostra associações nos dados que você coletou. Outros fatores também influenciam a partida, e uma diferença observada não demonstra que a troca causou o resultado.</p></details><details><summary>O que preciso para usar?</summary><p>Um computador Windows com League of Legends instalado. Mantenha o League e o Tracker abertos para coletar os dados disponíveis.</p></details><details><summary>O app interfere durante a partida?</summary><p>O Tracker é voltado para registrar e revisar. Ele não oferece orientação de jogo em tempo real.</p></details></div></section>
 
-      <section class="how-section" id="como-funciona">
-        <div class="shell how-layout"><div class="how-intro"><p class="eyebrow">COMEÇA NO CLIENTE. TERMINA NA REVIEW.</p><h2>Você joga.<br />O Tracker organiza.</h2><p>Sem planilha durante a partida e sem preencher cada troca à mão.</p><a class="button button--dark" href="https://github.com/EliabeSantos/lol-pick-tracker/releases/latest">Quero testar grátis <span aria-hidden="true">↗</span></a></div><ol class="steps"><li><span class="step-number">01</span><div><h3>Abra o Tracker junto do League</h3><p>O app detecta o cliente e acompanha a seleção de campeões.</p></div><span class="step-mark">⌘</span></li><li><span class="step-number">02</span><div><h3>Faça a troca como sempre</h3><p>Pedidos enviados, recebidos e suas respostas entram no registro.</p></div><span class="step-mark">⇄</span></li><li><span class="step-number">03</span><div><h3>Revise quando a partida acabar</h3><p>Veja o resultado, o confronto na rota e como isso se encaixa nas suas outras partidas.</p></div><span class="step-mark">↗</span></li></ol></div>
-      </section>
-
-      <section class="faq-section shell" id="perguntas">
-        <div class="faq-heading"><p class="eyebrow">ANTES DE BAIXAR</p><h2>Direto ao ponto.</h2></div>
-        <div class="faq-list"><details><summary>É pago?</summary><p>Não. O aplicativo é gratuito e de código aberto.</p></details><details><summary>Preciso entrar na minha conta Riot?</summary><p>Não. Os recursos atuais usam o cliente local do League e os dados ficam no seu computador. A integração opcional de conta ainda não está disponível.</p></details><details><summary>O Tracker me orienta durante o jogo?</summary><p>Não. A proposta é registrar trocas e analisar partidas depois, para ajudar você a entender padrões ao longo do tempo.</p></details><details><summary>O que preciso para usar?</summary><p>Um computador Windows com o League of Legends instalado. Abra o League e o Tracker para coletar os dados disponíveis no cliente local.</p></details></div>
-      </section>
-
-      <section class="final-cta shell"><div class="final-cta__orbit" aria-hidden="true"></div><div class="final-cta__content"><p class="eyebrow">A PRÓXIMA TROCA JÁ VAI CONTAR</p><h2>Descubra o que funciona<br />nas suas partidas.</h2><p>Comece a montar seu histórico de decisões de draft.</p><a class="button button--primary button--large" href="https://github.com/EliabeSantos/lol-pick-tracker/releases/latest">Baixar LoL Pick Tracker <span aria-hidden="true">↗</span></a><span class="final-cta__meta">Windows · Grátis · Código aberto</span></div><div class="final-cta__seal" aria-hidden="true"><span>PLAY</span><b>↗</b><span>REVIEW</span></div></section>
+      <section class="closing-cta"><div class="shell closing-inner"><div><p class="eyebrow">COMECE A FORMAR SEU HISTÓRICO</p><h2>Na próxima troca,<br />você vai ter dados.</h2><p>Baixe o LoL Pick Tracker e comece sua análise depois do GG.</p></div><div class="closing-action"><a class="button button--primary button--large" href="https://github.com/EliabeSantos/lol-pick-tracker/releases/latest">Baixar para Windows <svg class="action-icon" aria-hidden="true" viewBox="0 0 12 12"><path d="M2 10 10 2M3 2h7v7" /></svg></a><span>Grátis · código aberto · sem login obrigatório</span></div><span class="closing-mark" aria-hidden="true">LPT</span></div></section>
     </main>
 
-    <footer class="site-footer shell"><div class="footer-main"><a class="wordmark" href="./"><span class="wordmark__symbol" aria-hidden="true"><span></span><span></span><span></span></span><span>LoL Pick Tracker</span></a><p>Uma ferramenta independente para pensar melhor sobre as trocas do draft.</p><nav aria-label="Links do rodapé"><a href="./privacy.html">Privacidade</a><a href="./terms.html">Termos</a><a href="https://github.com/EliabeSantos/lol-pick-tracker">GitHub</a></nav></div><p class="riot-note">LoL Pick Tracker não é endossado pela Riot Games e não reflete as opiniões ou visões da Riot Games nem de qualquer pessoa oficialmente envolvida na produção ou gestão das propriedades da Riot Games. Riot Games e todas as propriedades associadas são marcas comerciais ou marcas registradas da Riot Games, Inc.</p><p class="copyright">© LoL Pick Tracker · Projeto independente e de código aberto.</p></footer>
+    <footer class="site-footer"><div class="shell footer-top"><a class="brand" href="./"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>LoL Pick<span class="brand-light">Tracker</span></span></a><p>Uma ferramenta independente para analisar trocas de draft.</p><nav aria-label="Links do rodapé"><a href="./privacy.html">Privacidade</a><a href="./terms.html">Termos</a><a href="https://github.com/EliabeSantos/lol-pick-tracker">Código-fonte</a></nav></div><div class="shell footer-legal"><p>LoL Pick Tracker não é endossado pela Riot Games e não reflete as opiniões ou visões da Riot Games nem de qualquer pessoa oficialmente envolvida na produção ou gestão das propriedades da Riot Games. Riot Games e todas as propriedades associadas são marcas comerciais ou marcas registradas da Riot Games, Inc.</p><span>© LoL Pick Tracker · Projeto independente</span></div></footer>
   </body>
 </html>
