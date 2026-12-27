@@ -93,7 +93,7 @@ describe('SwapStatsCharts', () => {
 
     expect(
       screen.getByText(
-        'Damage to champions, vision score and items are not present in the LCU timeline and are not charted over time.',
+        'Damage to champions, vision score and items are not present in the LCU timeline. Plate and outer-tower data may be unavailable when the timeline did not include those events.',
       ),
     ).toBeInTheDocument()
     expect(document.querySelector('[data-metric="Damage to champions"]')).toBeNull()
