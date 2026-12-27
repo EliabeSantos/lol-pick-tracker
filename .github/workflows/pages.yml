@@ -37,6 +37,8 @@ jobs:
         run: |
           if [ -n "$RIOT_VERIFICATION_TOKEN" ]; then
             printf '%s' "$RIOT_VERIFICATION_TOKEN" > site/riot.txt
+          elif [ -f riot.txt ]; then
+            cp riot.txt site/riot.txt
           fi
 
       - name: Upload static website
