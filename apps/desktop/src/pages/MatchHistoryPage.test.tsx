@@ -401,7 +401,7 @@ describe('MatchHistoryPage', () => {
 
     await screen.findByRole('table')
     const sentinel = await screen.findByTestId('history-sentinel')
-    expect(sentinel).toHaveTextContent('Scroll to load more matches')
+    expect(within(sentinel).getByRole('button', { name: 'Load more matches' })).toBeInTheDocument()
 
     act(() => latestObserver().trigger())
 

@@ -97,6 +97,7 @@ describe('SettingsPage', () => {
 
     render(<SettingsPage />)
     await screen.findByTestId('app-version')
+    await user.type(screen.getByLabelText('Your PUUID'), 'test-puuid')
     await user.click(screen.getByRole('button', { name: 'Save settings' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('write failed')

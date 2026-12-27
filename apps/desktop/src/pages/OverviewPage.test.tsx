@@ -49,6 +49,8 @@ const SEEDED_STATS: OverviewStats = {
   win_rate_without_swap: 0.4167,
   matches_with_accepted_swap: 5,
   matches_without_accepted_swap: 7,
+  known_results_with_accepted_swap: 5,
+  known_results_without_accepted_swap: 7,
 }
 
 beforeEach(() => {
@@ -68,8 +70,8 @@ describe('OverviewPage', () => {
     expect(screen.getByTestId('stat-Total swap requests')).toHaveTextContent('0')
     expect(screen.getByTestId('stat-Accepted swaps')).toHaveTextContent('0')
     expect(screen.getByTestId('stat-Rejected swaps')).toHaveTextContent('0')
-    expect(screen.getByTestId('stat-Win rate after accepting swaps')).toHaveTextContent('0.0%')
-    expect(screen.getByTestId('stat-Win rate without swaps')).toHaveTextContent('0.0%')
+    expect(screen.getByTestId('stat-Win rate after accepting swaps')).toHaveTextContent('—')
+    expect(screen.getByTestId('stat-Win rate without swaps')).toHaveTextContent('—')
   })
 
   it('renders real numbers from the core response', async () => {

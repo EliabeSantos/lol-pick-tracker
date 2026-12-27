@@ -277,6 +277,8 @@ describe('SwapStatsPage', () => {
   it('shows an error state when the core fails', async () => {
     mockedRequest.mockRejectedValue(new Error('core down'))
     render(<SwapStatsPage />)
-    expect(await screen.findByRole('alert')).toHaveTextContent('core down')
+    const errors = await screen.findAllByRole('alert')
+    expect(errors).toHaveLength(3)
+    for (const error of errors) expect(error).toHaveTextContent('core down')
   })
 })
