@@ -38,8 +38,12 @@ jobs:
           if [ -n "$RIOT_VERIFICATION_TOKEN" ]; then
             printf '%s' "$RIOT_VERIFICATION_TOKEN" > site/riot.txt
           elif [ -f riot.txt ]; then
-            cp riot.txt site/riot.txt
+            tr -d '\r\n' < riot.txt > site/riot.txt
+          else
+            echo "::error::Riot verification token is missing"
+            exit 1
           fi
+          test -s site/riot.txt || { echo "::error::Riot verification file is empty"; exit 1; }
 
       - name: Upload static website
         uses: actions/upload-pages-artifact@v3
