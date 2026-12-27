@@ -51,7 +51,7 @@ a:focus-visible, summary:focus-visible { outline: 3px solid var(--coral); outlin
 .action-icon { width: 12px; height: 12px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-linecap: square; stroke-linejoin: miter; stroke-width: 1.3; }
 .action-icon--down { width: 14px; height: 14px; }
 
-.hero { min-height: 630px; position: relative; display: grid; grid-template-columns: .9fr 1.1fr; align-items: center; gap: 58px; padding-top: 64px; padding-bottom: 72px; }
+.hero { width: 100%; min-height: 630px; position: relative; display: grid; grid-template-columns: .9fr 1.1fr; align-items: center; gap: 58px; margin-inline: 0; padding: 64px max(32px, calc((100vw - 1180px) / 2)) 72px; color: var(--white); background: var(--ink); }
 .hero-copy { position: relative; z-index: 1; padding: 12px 0 10px; }
 .eyebrow { margin: 0 0 24px; display: flex; align-items: center; gap: 9px; color: #a7c0be; font: 700 10px/1.4 var(--font-body); letter-spacing: .14em; text-transform: uppercase; }
 .eyebrow-mark { width: 8px; height: 8px; display: block; background: var(--coral); transform: rotate(45deg); }
@@ -185,7 +185,7 @@ a:focus-visible, summary:focus-visible { outline: 3px solid var(--coral); outlin
 @media (max-width: 800px) {
   .shell { width: min(100% - 40px, 620px); }
   .header-inner { min-height: 66px; }.main-nav > a:not(.button) { display: none; }.button--nav { min-height: 40px; }
-  .hero { grid-template-columns: 1fr; gap: 36px; padding-top: 55px; padding-bottom: 56px; }
+  .hero { grid-template-columns: 1fr; gap: 36px; padding: 55px max(20px, calc((100vw - 620px) / 2)) 56px; }
   .hero-copy { padding: 0; }.hero h1 { font-size: clamp(53px, 12vw, 74px); }.hero-lede { max-width: 560px; }
   .analysis-board { max-width: 590px; margin-inline: auto; width: 100%; box-shadow: 9px 10px 0 rgba(4,18,21,.35); }
   .truth-inner { min-height: 84px; gap: 12px; }.truth-inner p { font-size: 11px; }.truth-inner > a { font-size: 10px; }
@@ -199,7 +199,7 @@ a:focus-visible, summary:focus-visible { outline: 3px solid var(--coral); outlin
 @media (max-width: 520px) {
   .shell { width: calc(100% - 36px); }
   .header-inner { gap: 10px; }.brand { gap: 7px; font-size: 14px; }.brand-mark { width: 22px; height: 22px; }.button--nav { min-height: 37px; padding: 0 10px; gap: 10px; font-size: 11px; }
-  .hero { padding-top: 43px; gap: 30px; }.eyebrow { margin-bottom: 18px; font-size: 9px; }.hero h1 { font-size: clamp(47px, 14vw, 63px); }.hero-lede { margin: 20px 0 22px; font-size: 14px; }.hero-actions { align-items: flex-start; flex-direction: column; gap: 17px; }.hero-actions .button { width: 100%; }.proof-list { gap: 7px 12px; font-size: 9px; }
+  .hero { padding: 43px 18px 48px; gap: 30px; }.eyebrow { margin-bottom: 18px; font-size: 9px; }.hero h1 { font-size: clamp(47px, 14vw, 63px); }.hero-lede { margin: 20px 0 22px; font-size: 14px; }.hero-actions { align-items: flex-start; flex-direction: column; gap: 17px; }.hero-actions .button { width: 100%; }.proof-list { gap: 7px 12px; font-size: 9px; }
   .analysis-board { padding: 16px 13px 13px; }.board-title-row { align-items: start; gap: 8px; }.board-title-row h2 { font-size: 21px; }.board-kicker { font-size: 8px; }.board-filter { padding: 7px 6px; font-size: 7px; white-space: nowrap; }.board-stats { gap: 7px; }.board-stat { min-height: 130px; padding: 11px 10px; }.board-stat strong { font-size: 36px; }.board-stat .stat-label { font-size: 7px; }.board-stat small { font-size: 8px; }.board-chart { padding: 12px 9px; }.chart-heading { flex-direction: column; gap: 7px; }.chart-legend { align-self: flex-start; }.chart-foot { align-items: flex-start; flex-direction: column; gap: 4px; }.board-bottom { align-items: flex-start; flex-direction: column; gap: 9px; }
   .truth-inner { padding-top: 15px; padding-bottom: 15px; flex-wrap: wrap; }.truth-symbol { width: 26px; height: 26px; }.truth-inner p { flex-basis: calc(100% - 40px); }.truth-inner > a { margin-left: 38px; }
   .section { padding-top: 67px; padding-bottom: 72px; }.section-head h2, .faq-title h2 { font-size: 42px; }.section-head .eyebrow { font-size: 8px; }.feature-main { padding: 13px 13px 20px; }.feature-visual--lane { min-height: 190px; grid-template-columns: 55px 1fr 60px; padding: 24px 13px; }.lane-label { font-size: 6px; }.lane-label b { font-size: 12px; }.delta-badge { right: 9px; top: 9px; font-size: 6px; }.feature-main h3 { font-size: 20px; }.feature-main > p:last-child { font-size: 12px; }.feature-side { grid-template-columns: 1fr; gap: 12px; }.feature-small { padding: 14px 14px 17px; }.feature-small .feature-visual { margin: -14px -14px 0; }.feature-small h3 { font-size: 18px; }
