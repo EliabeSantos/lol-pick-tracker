@@ -124,9 +124,9 @@ export default function MatchHistoryPage() {
                 <tr
                   key={match.match_id}
                   className="match-history-row"
-                  role="button"
                   tabIndex={0}
                   aria-label={t('history.openReviewForMatch', { matchId: match.riot_match_id })}
+                  aria-haspopup="dialog"
                   onClick={() => setReviewId(match.match_id)}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' || event.key === ' ') {

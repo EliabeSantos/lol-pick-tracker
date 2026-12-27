@@ -346,8 +346,8 @@ describe('MatchHistoryPage', () => {
     })
     render(<MatchHistoryPage />)
 
-    const reviewButtons = await screen.findAllByRole('button', { name: /Open review for match/ })
-    await user.click(reviewButtons[0])
+    const reviewRows = await screen.findAllByRole('row', { name: /Open review for match/ })
+    await user.click(reviewRows[0])
 
     expect(screen.getByRole('dialog', { name: 'Match review' })).toBeInTheDocument()
     expect(await screen.findByText('Draft read')).toBeInTheDocument()
@@ -370,8 +370,8 @@ describe('MatchHistoryPage', () => {
     })
     render(<MatchHistoryPage />)
 
-    const reviewButtons = await screen.findAllByRole('button', { name: /Open review for match/ })
-    await user.click(reviewButtons[0])
+    const reviewRows = await screen.findAllByRole('row', { name: /Open review for match/ })
+    await user.click(reviewRows[0])
 
     expect(await screen.findByRole('heading', { name: 'Swap timeline' })).toBeInTheDocument()
     expect(screen.getByText('Compared enemy')).toBeInTheDocument()
