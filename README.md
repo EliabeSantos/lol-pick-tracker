@@ -121,6 +121,8 @@ Windows build (on Windows): `npm run tauri:build` — see
 | [`docs/DATA_MODEL.md`](docs/DATA_MODEL.md) | schema, indexes, nullability, migration strategy |
 | [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) | environment setup, commands, testing, packaging |
 | [`docs/RIOT_COMPLIANCE.md`](docs/RIOT_COMPLIANCE.md) | integration limits, open research questions, ground rules |
+| [`docs/ACCOUNT_LINKING.md`](docs/ACCOUNT_LINKING.md) | optional Riot account linking and the local-only feature boundary |
+| [`docs/WEBSITE.md`](docs/WEBSITE.md) | product website, GitHub Pages deployment, and Riot site verification |
 
 ## Design principles
 
