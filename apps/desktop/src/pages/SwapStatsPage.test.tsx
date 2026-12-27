@@ -270,7 +270,7 @@ describe('SwapStatsPage', () => {
     expect(within(supportTimingRow!).getByText('0.0%')).toBeInTheDocument()
     expect(within(supportTimingRow!).getByText('2 games')).toBeInTheDocument()
 
-    const championRegion = screen.getByRole('region', { name: 'Win rate by champion' })
+    const championRegion = screen.getByRole('region', { name: 'Your results by champion' })
     expect(within(championRegion).getByText('75.0%')).toBeInTheDocument()
   })
 
