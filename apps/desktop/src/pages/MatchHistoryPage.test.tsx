@@ -152,6 +152,7 @@ const SEEDED_REVIEW: MatchReview = {
   duration_seconds: 1500,
   queue_id: 420,
   game_mode: 'CLASSIC',
+  patch_version: '26.12',
   player_win: true,
   participants: [],
   teams: [],
@@ -262,6 +263,8 @@ const REVIEW_WITH_TIMELINE: MatchReview = {
         deaths: metricPoints([1, 1]),
         assists: metricPoints([1, 3]),
         wards_placed: metricPoints([1, 2]),
+        plates_destroyed: metricPoints([0, 1]),
+        outer_towers_destroyed: metricPoints([0, 1]),
       },
     },
     comparison_target: {
@@ -280,6 +283,8 @@ const REVIEW_WITH_TIMELINE: MatchReview = {
         deaths: metricPoints([0, 2]),
         assists: metricPoints([0, 0]),
         wards_placed: metricPoints([0, 1]),
+        plates_destroyed: metricPoints([1, 2]),
+        outer_towers_destroyed: metricPoints([1, 1]),
       },
     },
     swap_direction: 'incoming',
@@ -341,7 +346,7 @@ describe('MatchHistoryPage', () => {
     })
     render(<MatchHistoryPage />)
 
-    const reviewButtons = await screen.findAllByRole('button', { name: 'Open review' })
+    const reviewButtons = await screen.findAllByRole('button', { name: /Open review for match/ })
     await user.click(reviewButtons[0])
 
     expect(screen.getByRole('dialog', { name: 'Match review' })).toBeInTheDocument()
@@ -365,13 +370,13 @@ describe('MatchHistoryPage', () => {
     })
     render(<MatchHistoryPage />)
 
-    const reviewButtons = await screen.findAllByRole('button', { name: 'Open review' })
+    const reviewButtons = await screen.findAllByRole('button', { name: /Open review for match/ })
     await user.click(reviewButtons[0])
 
     expect(await screen.findByRole('heading', { name: 'Swap timeline' })).toBeInTheDocument()
     expect(screen.getByText('Compared enemy')).toBeInTheDocument()
-    expect(screen.getAllByRole('img')).toHaveLength(9)
-    expect(document.querySelectorAll('.timeline-chart')).toHaveLength(9)
+    expect(screen.getAllByRole('img')).toHaveLength(11)
+    expect(document.querySelectorAll('.timeline-chart')).toHaveLength(11)
   })
 
   it('re-queries when the swap filter changes', async () => {

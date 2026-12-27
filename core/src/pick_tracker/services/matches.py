@@ -176,14 +176,35 @@ def _map_participants_to_timeline(
     return mapping
 
 
+def _timeline_event_lane(value: str | None) -> str | None:
+    lane = (value or "").upper()
+    if lane in {"BOTTOM_LANE", "BOT_LANE"}:
+        return "BOTTOM"
+    return normalize_position(lane.removesuffix("_LANE"))
+
+
 def _timeline_metrics(
-    frames: list[TimelineFrame], participant_id: int
+    frames: list[TimelineFrame],
+    participant_id: int,
+    team_id: int | None,
+    team_position: str | None,
 ) -> dict[str, list[TimelineMetricPoint]]:
     events = sorted(
         (event for frame in frames for event in frame.events),
         key=lambda event: event.timestamp_ms,
     )
-    counters = {"kills": 0, "deaths": 0, "assists": 0, "wards_placed": 0}
+    available_event_types = {event.type for event in events}
+    counters = {
+        "kills": 0,
+        "deaths": 0,
+        "assists": 0,
+        "wards_placed": 0,
+        "plates_destroyed": 0,
+        "outer_towers_destroyed": 0,
+    }
+    lane_position = normalize_position(team_position)
+    if lane_position == "SUPPORT":
+        lane_position = "BOTTOM"
     metrics: dict[str, list[TimelineMetricPoint]] = {
         "gold": [],
         "current_gold": [],
@@ -208,6 +229,20 @@ def _timeline_metrics(
                     counters["assists"] += 1
             elif event.type == "WARD_PLACED" and event.participant_id == participant_id:
                 counters["wards_placed"] += 1
+            elif (
+                event.type == "TURRET_PLATE_DESTROYED"
+                and event.team_id == team_id
+                and _timeline_event_lane(event.lane_type) == lane_position
+            ):
+                counters["plates_destroyed"] += 1
+            elif (
+                event.type == "BUILDING_KILL"
+                and event.team_id == team_id
+                and event.building_type == "TOWER_BUILDING"
+                and event.tower_type == "OUTER_TURRET"
+                and _timeline_event_lane(event.lane_type) == lane_position
+            ):
+                counters["outer_towers_destroyed"] += 1
             event_index += 1
 
         frame_participant = next(
@@ -233,6 +268,16 @@ def _timeline_metrics(
             "deaths": counters["deaths"],
             "assists": counters["assists"],
             "wards_placed": counters["wards_placed"],
+            "plates_destroyed": (
+                counters["plates_destroyed"]
+                if "TURRET_PLATE_DESTROYED" in available_event_types
+                else None
+            ),
+            "outer_towers_destroyed": (
+                counters["outer_towers_destroyed"]
+                if "BUILDING_KILL" in available_event_types
+                else None
+            ),
         }
         for metric, value in values.items():
             metrics[metric].append(TimelineMetricPoint(time_seconds=time_seconds, value=value))
@@ -248,7 +293,12 @@ def _build_timeline_series(
         team_position=normalize_position(row.get("team_position")),
         champion_id=_positive_or_none(row.get("champion_id")),
         is_user=row.get("is_user") is True,
-        metrics=_timeline_metrics(frames, participant_id),
+        metrics=_timeline_metrics(
+            frames,
+            participant_id,
+            _integer_or_none(row.get("team_id")),
+            normalize_position(row.get("team_position")),
+        ),
     )
 
 
@@ -263,6 +313,13 @@ def _most_recent_accepted_swap(match: Match) -> SwapRequest | None:
     if not accepted:
         return None
     return max(accepted, key=lambda request: request.id or 0)
+
+
+def _most_recent_rejected_swap(match: Match) -> SwapRequest | None:
+    rejected = [request for request in match.swap_requests if request.accepted is False]
+    if not rejected:
+        return None
+    return max(rejected, key=lambda request: request.id or 0)
 
 
 def _resolve_swap_partner(
@@ -447,6 +504,7 @@ class MatchService:
             duration_seconds=match.duration_seconds,
             queue_id=match.queue_id,
             game_mode=match.game_mode,
+            patch_version=(match.context.patch_version if match.context is not None else None),
             player_win=match.player_win,
             participants=(
                 [MatchReviewParticipant.model_validate(row) for row in snapshot.participants]
@@ -490,6 +548,12 @@ class MatchService:
         frames = _parse_timeline_frames(timeline.frames)
         if not frames:
             return None
+        event_types = {event.type for frame in frames for event in frame.events}
+        unavailable_metrics = list(_UNAVAILABLE_TIMELINE_METRICS)
+        if "TURRET_PLATE_DESTROYED" not in event_types:
+            unavailable_metrics.append("plates_destroyed")
+        if "BUILDING_KILL" not in event_types:
+            unavailable_metrics.append("outer_towers_destroyed")
 
         mapping = _map_participants_to_timeline(participants, frames)
         user_index = next(
@@ -500,7 +564,7 @@ class MatchService:
         notice: str | None = None
         partner_series: TimelineParticipantSeries | None = None
         target_series: TimelineParticipantSeries | None = None
-        swap = _most_recent_accepted_swap(match)
+        swap = _most_recent_accepted_swap(match) or _most_recent_rejected_swap(match)
         partner: dict[str, object] | None = None
         direction: str | None = None
         if swap is None:
@@ -570,7 +634,7 @@ class MatchService:
             swap_partner_champion_id=(
                 _positive_or_none(partner.get("champion_id")) if partner is not None else None
             ),
-            unavailable_metrics=list(_UNAVAILABLE_TIMELINE_METRICS),
+            unavailable_metrics=unavailable_metrics,
             notice=notice,  # type: ignore[arg-type]
         )
 

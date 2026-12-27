@@ -30,6 +30,8 @@ function series(
     deaths: [1, 1],
     assists: [1, 1],
     wards_placed: [1, 1],
+    plates_destroyed: [0, 1],
+    outer_towers_destroyed: [0, 1],
   }
   const merged = { ...defaults, ...metrics }
   const timelineMetrics = Object.fromEntries(
@@ -75,10 +77,10 @@ describe('SwapStatsCharts', () => {
 
     expect(screen.getByRole('heading', { name: 'Swap timeline' })).toBeInTheDocument()
     expect(screen.getByText('Compared enemy')).toBeInTheDocument()
-    expect(screen.getAllByText('Swap partner')).toHaveLength(10)
+    expect(screen.getAllByText('Swap partner')).toHaveLength(12)
 
     const charts = screen.getAllByRole('img')
-    expect(charts).toHaveLength(9)
+    expect(charts).toHaveLength(11)
     expect(
       screen.getByRole('img', { name: 'Kills over match time: Swap partner compared with Enemy laner' }),
     ).toBeInTheDocument()
@@ -155,7 +157,7 @@ describe('SwapStatsCharts', () => {
 
     render(<SwapStatsCharts timeline={timeline} />)
 
-    expect(screen.getAllByText('No timeline values available')).toHaveLength(9)
+    expect(screen.getAllByText('No timeline values available')).toHaveLength(11)
     expect(screen.queryByRole('img')).not.toBeInTheDocument()
   })
 })

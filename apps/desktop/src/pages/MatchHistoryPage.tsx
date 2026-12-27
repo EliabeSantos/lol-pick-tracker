@@ -121,7 +121,20 @@ export default function MatchHistoryPage() {
             </thead>
             <tbody>
               {items.map((match) => (
-                <tr key={match.match_id}>
+                <tr
+                  key={match.match_id}
+                  className="match-history-row"
+                  role="button"
+                  tabIndex={0}
+                  aria-label={t('history.openReviewForMatch', { matchId: match.riot_match_id })}
+                  onClick={() => setReviewId(match.match_id)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      setReviewId(match.match_id)
+                    }
+                  }}
+                >
                   <td title={match.riot_match_id}>{formatQueue(match.queue_id)}</td>
                   <td>{formatDate(match.started_at)}</td>
                   <td>{formatPosition(match.user_position)}</td>
@@ -137,7 +150,7 @@ export default function MatchHistoryPage() {
                       {badgeLabel(resultBadgeVariant(match.player_win))}
                     </Badge>
                   </td>
-                  <td><button type="button" className="text-button" onClick={() => setReviewId(match.match_id)}>{t('history.openReview')}</button></td>
+                  <td>{t('history.openReview')}</td>
                 </tr>
               ))}
             </tbody>

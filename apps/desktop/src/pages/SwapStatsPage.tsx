@@ -80,10 +80,50 @@ function LaneImpactCell({ value, samples }: { value: number | null; samples: num
   )
 }
 
+function LaneWinRateCell({ item }: { item: SwapLanePickImpact }) {
+  return (
+    <span className="lane-impact-cell">
+      <strong>{formatPercent(item.win_rate)}</strong>
+      <small>{formatPercent(item.win_rate_ci_low)}–{formatPercent(item.win_rate_ci_high)} · {t('stats.confidenceInterval')}</small>
+    </span>
+  )
+}
+
+function LaneGoldLeadCell({ item }: { item: SwapLanePickImpact }) {
+  if (item.gold_lead_rate_15 === null) return <span className="cell-placeholder">—</span>
+  return (
+    <span className="lane-impact-cell">
+      <strong>{formatPercent(item.gold_lead_rate_15)}</strong>
+      <small>
+        {formatPercent(item.gold_lead_ci_low_15)}–{formatPercent(item.gold_lead_ci_high_15)} · {t('stats.confidenceInterval')} · {t('stats.impactSamples', { count: item.gold_lead_samples })}
+      </small>
+    </span>
+  )
+}
+
 const SWAP_PICK_TIMING_KEYS: Record<SwapLanePickImpact['timing'], TranslationKey> = {
   ally_after: 'stats.allyAfterEnemy',
   same_phase: 'stats.samePhase',
   ally_before: 'stats.allyBeforeEnemy',
+}
+
+const SWAP_OUTCOME_KEYS: Record<SwapLanePickImpact['swap_outcome'], TranslationKey> = {
+  accepted: 'stats.swapAccepted',
+  rejected: 'stats.swapRejected',
+}
+
+const QUEUE_LABEL_KEYS: Record<number, TranslationKey> = {
+  400: 'stats.queueDraft',
+  420: 'stats.queueSoloDuo',
+  430: 'stats.queueBlind',
+  440: 'stats.queueFlex',
+  450: 'stats.queueAram',
+}
+
+function queueLabel(queueId: number | null): string {
+  if (queueId === null) return '—'
+  const label = QUEUE_LABEL_KEYS[queueId]
+  return label ? t(label) : String(queueId)
 }
 
 function downloadLaneReport(rows: SwapLaneMatchReport[]) {
@@ -91,16 +131,23 @@ function downloadLaneReport(rows: SwapLaneMatchReport[]) {
     t('stats.reportDate'),
     t('stats.reportMatchId'),
     t('stats.reportQueue'),
+    t('stats.teamSide'),
     t('stats.position'),
     t('stats.reportAllyChampion'),
     t('stats.reportEnemyChampion'),
+    t('stats.patch'),
+    t('stats.swapOutcome'),
     t('stats.reportTiming'),
     t('stats.reportAllyPickPhase'),
     t('stats.reportEnemyPickPhase'),
     t('stats.reportGameResult'),
-    t('stats.goldDiff15'),
-    t('stats.csDiff15'),
-    t('stats.xpDiff15'),
+    t('stats.platesDiff14'),
+    t('stats.outerTowerDiff20'),
+    ...([10, 15, 20] as const).flatMap((minute) => [
+      t('stats.goldDiffAtMinute', { minute }),
+      t('stats.csDiffAtMinute', { minute }),
+      t('stats.xpDiffAtMinute', { minute }),
+    ]),
   ]
   const csvCell = (value: string | number | null) => `"${String(value ?? '').replace(/"/g, '""')}"`
   const lines = [
@@ -109,16 +156,27 @@ function downloadLaneReport(rows: SwapLaneMatchReport[]) {
       row.started_at,
       row.riot_match_id,
       row.queue_id,
+      row.team_side ? t(row.team_side === 'blue' ? 'stats.blueSide' : 'stats.redSide') : '',
       formatPosition(row.position),
       row.ally_champion_id,
       row.enemy_champion_id,
+      row.patch_version,
+      t(SWAP_OUTCOME_KEYS[row.swap_outcome]),
       t(SWAP_PICK_TIMING_KEYS[row.timing]),
       row.ally_pick_phase,
       row.enemy_pick_phase,
       t(row.player_win ? 'common.win' : 'common.loss'),
+      row.plates_diff_14,
+      row.outer_towers_diff_20,
+      row.gold_diff_10,
+      row.cs_diff_10,
+      row.xp_diff_10,
       row.gold_diff_15,
       row.cs_diff_15,
       row.xp_diff_15,
+      row.gold_diff_20,
+      row.cs_diff_20,
+      row.xp_diff_20,
     ]),
   ].map((line) => line.map(csvCell).join(',')).join('\r\n')
 
@@ -269,29 +327,72 @@ function DraftStatistics({ draft }: { draft: DraftStats }) {
             </button>
           </div>
           <p className="panel__note">{t('stats.swapLaneImpactNote')}</p>
+          <p className="panel__note" data-testid="lane-impact-coverage">
+            {t('stats.swapLaneCoverage', {
+              analyzed: draft.swap_lane_coverage.analyzed_matches,
+              accepted: draft.swap_lane_coverage.accepted_swap_matches,
+              result: draft.swap_lane_coverage.with_known_result,
+              pair: draft.swap_lane_coverage.with_resolved_lane_pair,
+              rejectedAnalyzed: draft.swap_lane_coverage.rejected_analyzed_matches,
+              rejected: draft.swap_lane_coverage.rejected_swap_matches,
+              rejectedResult: draft.swap_lane_coverage.rejected_with_known_result,
+              rejectedPair: draft.swap_lane_coverage.rejected_with_resolved_lane_pair,
+            })}
+          </p>
           <div className="table-wrap">
             <table className="data-table">
               <thead>
                 <tr>
-                  <th scope="col">{t('stats.position')}</th>
-                  <th scope="col">{t('stats.swapPickTiming')}</th>
-                  <th scope="col">{t('stats.games')}</th>
-                  <th scope="col">{t('stats.winRate')}</th>
-                  <th scope="col">{t('stats.goldDiff15')}</th>
-                  <th scope="col">{t('stats.csDiff15')}</th>
-                  <th scope="col">{t('stats.xpDiff15')}</th>
+                  <th scope="col" rowSpan={2}>{t('stats.reportQueue')}</th>
+                  <th scope="col" rowSpan={2}>{t('stats.patch')}</th>
+                  <th scope="col" rowSpan={2}>{t('stats.position')}</th>
+                  <th scope="col" rowSpan={2}>{t('stats.teamSide')}</th>
+                  <th scope="col" rowSpan={2}>{t('stats.matchup')}</th>
+                  <th scope="col" rowSpan={2}>{t('stats.swapOutcome')}</th>
+                  <th scope="col" rowSpan={2}>{t('stats.swapPickTiming')}</th>
+                  <th scope="col" rowSpan={2}>{t('stats.games')}</th>
+                  <th scope="col" rowSpan={2}>{t('stats.winRate')}</th>
+                  <th scope="col" rowSpan={2}>{t('stats.goldLead15')}</th>
+                  <th scope="col" rowSpan={2}>{t('stats.platesAt14')}</th>
+                  <th scope="col" rowSpan={2}>{t('stats.outerTowerAt20')}</th>
+                  {([10, 15, 20] as const).map((minute) => (
+                    <th key={minute} scope="colgroup" colSpan={3}>{t('review.minuteMark', { minute })}</th>
+                  ))}
+                </tr>
+                <tr>
+                  {([10, 15, 20] as const).flatMap((minute) => [
+                    <th key={`gold-${minute}`} scope="col">{t('review.metricGold')}</th>,
+                    <th key={`cs-${minute}`} scope="col">{t('review.metricCs')}</th>,
+                    <th key={`xp-${minute}`} scope="col">{t('review.metricXp')}</th>,
+                  ])}
                 </tr>
               </thead>
               <tbody>
                 {draft.swap_lane_pick_impact.map((item) => (
-                  <tr key={`${item.position}-${item.timing}`}>
+                  <tr key={`${item.queue_id ?? 'unknown'}-${item.patch_version ?? 'unknown'}-${item.position}-${item.team_side ?? 'unknown'}-${item.ally_champion_id}-${item.enemy_champion_id}-${item.swap_outcome}-${item.timing}`}>
+                    <td>{queueLabel(item.queue_id)}</td>
+                    <td>{item.patch_version ?? t('stats.unknownPatch')}</td>
                     <td>{formatPosition(item.position)}</td>
+                    <td>{item.team_side ? t(item.team_side === 'blue' ? 'stats.blueSide' : 'stats.redSide') : '—'}</td>
+                    <td>
+                      <span className="lane-impact-matchup">
+                        <ChampionLabel id={item.ally_champion_id} />
+                        <span aria-hidden="true">→</span>
+                        <ChampionLabel id={item.enemy_champion_id} />
+                      </span>
+                    </td>
+                    <td>{t(SWAP_OUTCOME_KEYS[item.swap_outcome])}</td>
                     <td>{t(SWAP_PICK_TIMING_KEYS[item.timing])}</td>
                     <td>{item.games}</td>
-                    <td>{formatPercent(item.win_rate)}</td>
-                    <td><LaneImpactCell value={item.avg_gold_diff_15} samples={item.gold_samples} /></td>
-                    <td><LaneImpactCell value={item.avg_cs_diff_15} samples={item.cs_samples} /></td>
-                    <td><LaneImpactCell value={item.avg_xp_diff_15} samples={item.xp_samples} /></td>
+                    <td><LaneWinRateCell item={item} /></td>
+                    <td><LaneGoldLeadCell item={item} /></td>
+                    <td><LaneImpactCell value={item.avg_plates_diff_14} samples={item.plates_samples} /></td>
+                    <td><LaneImpactCell value={item.avg_outer_towers_diff_20} samples={item.outer_towers_samples} /></td>
+                    {item.checkpoints.flatMap((checkpoint) => [
+                      <td key={`gold-${checkpoint.minute}`}><LaneImpactCell value={checkpoint.avg_gold_diff} samples={checkpoint.gold_samples} /></td>,
+                      <td key={`cs-${checkpoint.minute}`}><LaneImpactCell value={checkpoint.avg_cs_diff} samples={checkpoint.cs_samples} /></td>,
+                      <td key={`xp-${checkpoint.minute}`}><LaneImpactCell value={checkpoint.avg_xp_diff} samples={checkpoint.xp_samples} /></td>,
+                    ])}
                   </tr>
                 ))}
               </tbody>

@@ -22,6 +22,8 @@ const CHART_METRICS: ReadonlyArray<{ metric: TimelineMetric; labelKey: Translati
   { metric: 'xp', labelKey: 'review.metricXp' },
   { metric: 'level', labelKey: 'review.metricLevel' },
   { metric: 'wards_placed', labelKey: 'review.metricWards' },
+  { metric: 'plates_destroyed', labelKey: 'review.metricPlates' },
+  { metric: 'outer_towers_destroyed', labelKey: 'review.metricOuterTowers' },
 ]
 
 const CHECKPOINT_METRICS: ReadonlyArray<{
@@ -267,11 +269,15 @@ function TimeSeriesChart({
 }
 
 export default function SwapStatsCharts({ timeline }: SwapStatsChartsProps) {
+  const subtitleKey =
+    timeline?.swap_accepted === false
+      ? 'review.rejectedSwapTimelineSubtitle'
+      : 'review.swapTimelineSubtitle'
   const heading = (
     <div className="review-section__heading">
       <div>
         <h3 id="swap-stats-title">{t('review.swapTimelineTitle')}</h3>
-        <p>{t('review.swapTimelineSubtitle')}</p>
+        <p>{t(subtitleKey)}</p>
       </div>
     </div>
   )
@@ -302,11 +308,15 @@ export default function SwapStatsCharts({ timeline }: SwapStatsChartsProps) {
         <>
           <dl className="review-timeline__context">
             <div>
-              <dt>{t('review.swapPartner')}</dt>
+              <dt>{t(timeline.swap_accepted === false ? 'review.requestedSwapPartner' : 'review.swapPartner')}</dt>
               <dd>
                 <ChampionLabel id={partner.champion_id} />
                 <span>{formatPosition(partner.team_position)}</span>
               </dd>
+            </div>
+            <div>
+              <dt>{t('review.swapRequestOutcome')}</dt>
+              <dd>{t(timeline.swap_accepted === false ? 'review.swapRejected' : 'review.swapAccepted')}</dd>
             </div>
             <div>
               <dt>{t('review.comparedEnemy')}</dt>

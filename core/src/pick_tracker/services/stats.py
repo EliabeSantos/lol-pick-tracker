@@ -13,6 +13,7 @@ payload valid and the UI showing zeros instead of errors.
 
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 
 from sqlalchemy import case, exists, func, select
@@ -36,6 +37,8 @@ from pick_tracker.services.dto import (
     PositionStat,
     PositionStats,
     PositionWinRateStat,
+    SwapLaneCheckpointStat,
+    SwapLaneImpactCoverage,
     SwapLaneMatchReport,
     SwapLanePickImpact,
     SwapStats,
@@ -93,6 +96,39 @@ def _timing_stats(counts: dict[str, list[int]]) -> PickTimingStats:
     )
 
 
+def _wilson_interval(wins: int, games: int, *, z: float = 1.96) -> tuple[float, float]:
+    """Return the 95% Wilson interval for a win proportion."""
+    if games <= 0:
+        return 0.0, 0.0
+    proportion = wins / games
+    denominator = 1 + z * z / games
+    center = (proportion + z * z / (2 * games)) / denominator
+    margin = (
+        z
+        * math.sqrt((proportion * (1 - proportion) / games) + (z * z / (4 * games * games)))
+        / denominator
+    )
+    return round(max(0.0, center - margin), 4), round(min(1.0, center + margin), 4)
+
+
+def _impact_bucket() -> dict[str, int]:
+    bucket = {
+        "games": 0,
+        "wins": 0,
+        "gold_lead_games": 0,
+        "gold_lead_wins": 0,
+        "plates_14_sum": 0,
+        "plates_14_samples": 0,
+        "outer_towers_20_sum": 0,
+        "outer_towers_20_samples": 0,
+    }
+    for minute in (10, 15, 20):
+        for metric in ("gold", "cs", "xp"):
+            bucket[f"{metric}_{minute}_sum"] = 0
+            bucket[f"{metric}_{minute}_samples"] = 0
+    return bucket
+
+
 def _user_identity_from_snapshot(
     snapshot: MatchReviewSnapshot | None,
 ) -> tuple[str | None, int | None]:
@@ -137,10 +173,11 @@ def _find_user_pick(
     return None
 
 
-def _metric_delta_at_15(
+def _metric_delta_at_minute(
     ally: TimelineParticipantSeries,
     enemy: TimelineParticipantSeries,
     metric: TimelineMetric,
+    minute: int,
 ) -> int | None:
     ally_points = {
         point.time_seconds: point.value for point in ally.metrics[metric] if point.value is not None
@@ -153,8 +190,9 @@ def _metric_delta_at_15(
     shared_times = ally_points.keys() & enemy_points.keys()
     if not shared_times:
         return None
-    at_time = min(shared_times, key=lambda value: abs(value - 900))
-    if abs(at_time - 900) > 90:
+    target_seconds = minute * 60
+    at_time = min(shared_times, key=lambda value: abs(value - target_seconds))
+    if abs(at_time - target_seconds) > 90:
         return None
     return int(ally_points[at_time]) - int(enemy_points[at_time])
 
@@ -497,15 +535,46 @@ class StatsService:
                 bucket[0] += 1
                 bucket[1] += int(win)
 
-        # For accepted swaps, compare the ally who received the swapped pick
-        # with the enemy in that ally's final lane. The timeline is already
-        # normalized to the same participant pair used by match review.
-        impact_totals: dict[tuple[str, str], list[int]] = defaultdict(lambda: [0] * 8)
+        # Compare accepted swaps with rejected requests. Rejected requests use
+        # the same intended ally lane, but the original pick order remained.
+        impact_totals: dict[
+            tuple[str, str, str, str | None, int, int, str | None, int | None], dict[str, int]
+        ] = defaultdict(_impact_bucket)
         impact_rows: list[SwapLaneMatchReport] = []
+        accepted_swap_matches = int(
+            session.scalar(select(func.count()).select_from(Match).where(_HAS_ACCEPTED)) or 0
+        )
+        known_result_matches = int(
+            session.scalar(
+                select(func.count())
+                .select_from(Match)
+                .where(_HAS_ACCEPTED, Match.player_win.is_not(None))
+            )
+            or 0
+        )
+        resolved_lane_pairs = 0
+        rejected_swap_matches = int(
+            session.scalar(
+                select(func.count()).select_from(Match).where(_HAS_REJECTED, ~_HAS_ACCEPTED)
+            )
+            or 0
+        )
+        rejected_known_result_matches = int(
+            session.scalar(
+                select(func.count())
+                .select_from(Match)
+                .where(_HAS_REJECTED, ~_HAS_ACCEPTED, Match.player_win.is_not(None))
+            )
+            or 0
+        )
+        rejected_resolved_lane_pairs = 0
         match_service = MatchService(session, user_puuid=None)
         for match in matches:
-            if not any(swap.accepted is True for swap in match.swap_requests):
+            has_accepted_swap = any(swap.accepted is True for swap in match.swap_requests)
+            has_rejected_swap = any(swap.accepted is False for swap in match.swap_requests)
+            if not has_accepted_swap and not has_rejected_swap:
                 continue
+            swap_outcome = "accepted" if has_accepted_swap else "rejected"
             review = match_service.review(match.id)
             timeline = review.timeline
             if (
@@ -514,9 +583,15 @@ class StatsService:
                 or timeline.comparison_target is None
             ):
                 continue
+            if timeline.swap_accepted is not has_accepted_swap:
+                continue
             position = _canonical_position(timeline.swap_partner.team_position)
             if position is None:
                 continue
+            if swap_outcome == "accepted":
+                resolved_lane_pairs += 1
+            else:
+                rejected_resolved_lane_pairs += 1
             partner_picks = [
                 pick
                 for pick in review.draft_picks
@@ -542,42 +617,94 @@ class StatsService:
                 pick_timing = "same_phase"
 
             deltas = {
-                "gold": _metric_delta_at_15(
-                    timeline.swap_partner, timeline.comparison_target, "gold"
-                ),
-                "cs": _metric_delta_at_15(timeline.swap_partner, timeline.comparison_target, "cs"),
-                "xp": _metric_delta_at_15(timeline.swap_partner, timeline.comparison_target, "xp"),
+                (metric, minute): _metric_delta_at_minute(
+                    timeline.swap_partner, timeline.comparison_target, metric, minute
+                )
+                for metric in ("gold", "cs", "xp")
+                for minute in (10, 15, 20)
             }
+            deltas[("plates_destroyed", 14)] = (
+                None
+                if "plates_destroyed" in timeline.unavailable_metrics
+                else _metric_delta_at_minute(
+                    timeline.swap_partner,
+                    timeline.comparison_target,
+                    "plates_destroyed",
+                    14,
+                )
+            )
+            deltas[("outer_towers_destroyed", 20)] = (
+                None
+                if "outer_towers_destroyed" in timeline.unavailable_metrics
+                else _metric_delta_at_minute(
+                    timeline.swap_partner,
+                    timeline.comparison_target,
+                    "outer_towers_destroyed",
+                    20,
+                )
+            )
+            patch_version = match.context.patch_version if match.context is not None else None
+            team_side = {100: "blue", 200: "red"}.get(timeline.swap_partner.team_id)
             impact_rows.append(
                 SwapLaneMatchReport(
                     riot_match_id=match.riot_match_id,
                     started_at=match.started_at,
                     queue_id=match.queue_id,
+                    team_side=team_side,  # type: ignore[arg-type]
                     position=position,
+                    swap_outcome=swap_outcome,  # type: ignore[arg-type]
                     ally_champion_id=timeline.swap_partner.champion_id or partner_pick.champion_id,
                     enemy_champion_id=timeline.comparison_target.champion_id
                     or enemy_pick.champion_id,
+                    patch_version=patch_version,
                     timing=pick_timing,  # type: ignore[arg-type]
                     ally_pick_phase=partner_pick.phase_order,
                     enemy_pick_phase=enemy_pick.phase_order,
                     player_win=bool(match.player_win),
-                    gold_diff_15=deltas["gold"],
-                    cs_diff_15=deltas["cs"],
-                    xp_diff_15=deltas["xp"],
+                    plates_diff_14=deltas[("plates_destroyed", 14)],
+                    outer_towers_diff_20=deltas[("outer_towers_destroyed", 20)],
+                    gold_diff_10=deltas[("gold", 10)],
+                    gold_diff_15=deltas[("gold", 15)],
+                    gold_diff_20=deltas[("gold", 20)],
+                    cs_diff_10=deltas[("cs", 10)],
+                    cs_diff_15=deltas[("cs", 15)],
+                    cs_diff_20=deltas[("cs", 20)],
+                    xp_diff_10=deltas[("xp", 10)],
+                    xp_diff_15=deltas[("xp", 15)],
+                    xp_diff_20=deltas[("xp", 20)],
                 )
             )
-            bucket = impact_totals[(position, pick_timing)]
-            bucket[0] += 1
-            bucket[1] += int(bool(match.player_win))
-            for metric, sum_index, samples_index in (
-                ("gold", 2, 3),
-                ("cs", 4, 5),
-                ("xp", 6, 7),
-            ):
-                delta = deltas[metric]
+            ally_champion_id = timeline.swap_partner.champion_id or partner_pick.champion_id
+            enemy_champion_id = timeline.comparison_target.champion_id or enemy_pick.champion_id
+            bucket = impact_totals[
+                (
+                    position,
+                    swap_outcome,
+                    pick_timing,
+                    patch_version,
+                    ally_champion_id,
+                    enemy_champion_id,
+                    team_side,
+                    match.queue_id,
+                )
+            ]
+            bucket["games"] += 1
+            bucket["wins"] += int(bool(match.player_win))
+            gold_diff_15 = deltas[("gold", 15)]
+            if gold_diff_15 is not None:
+                bucket["gold_lead_games"] += 1
+                bucket["gold_lead_wins"] += int(gold_diff_15 > 0)
+            for (metric, minute), delta in deltas.items():
                 if delta is not None:
-                    bucket[sum_index] += delta
-                    bucket[samples_index] += 1
+                    if metric in {"gold", "cs", "xp"}:
+                        bucket[f"{metric}_{minute}_sum"] += delta
+                        bucket[f"{metric}_{minute}_samples"] += 1
+                    elif metric == "plates_destroyed":
+                        bucket["plates_14_sum"] += delta
+                        bucket["plates_14_samples"] += 1
+                    elif metric == "outer_towers_destroyed":
+                        bucket["outer_towers_20_sum"] += delta
+                        bucket["outer_towers_20_samples"] += 1
 
         position_order = {position: index for index, position in enumerate(_DRAFT_POSITIONS)}
         position_win_rates = [
@@ -623,28 +750,109 @@ class StatsService:
             if games > 0
         ]
         pick_timing_order = {"ally_after": 0, "same_phase": 1, "ally_before": 2}
-        swap_lane_pick_impact = [
-            SwapLanePickImpact(
-                position=position,
-                timing=timing,  # type: ignore[arg-type]
-                games=totals[0],
-                wins=totals[1],
-                win_rate=rate(totals[1], totals[0]),
-                gold_samples=totals[3],
-                avg_gold_diff_15=(round(totals[2] / totals[3], 1) if totals[3] else None),
-                cs_samples=totals[5],
-                avg_cs_diff_15=round(totals[4] / totals[5], 1) if totals[5] else None,
-                xp_samples=totals[7],
-                avg_xp_diff_15=round(totals[6] / totals[7], 1) if totals[7] else None,
+        swap_outcome_order = {"accepted": 0, "rejected": 1}
+        swap_lane_pick_impact: list[SwapLanePickImpact] = []
+        for (
+            position,
+            swap_outcome,
+            timing,
+            patch_version,
+            ally_champion_id,
+            enemy_champion_id,
+            team_side,
+            queue_id,
+        ), totals in sorted(
+            impact_totals.items(),
+            key=lambda item: (
+                position_order[item[0][0]],
+                swap_outcome_order[item[0][1]],
+                pick_timing_order[item[0][2]],
+                item[0][3] or "",
+                item[0][4],
+                item[0][5],
+                item[0][6] or "",
+                item[0][7] or 0,
+            ),
+        ):
+            games = totals["games"]
+            wins = totals["wins"]
+            ci_low, ci_high = _wilson_interval(wins, games)
+            gold_lead_samples = totals["gold_lead_games"]
+            gold_leads = totals["gold_lead_wins"]
+            gold_lead_ci_low, gold_lead_ci_high = _wilson_interval(gold_leads, gold_lead_samples)
+            checkpoints = [
+                SwapLaneCheckpointStat(
+                    minute=minute,  # type: ignore[arg-type]
+                    gold_samples=totals[f"gold_{minute}_samples"],
+                    avg_gold_diff=(
+                        round(
+                            totals[f"gold_{minute}_sum"] / totals[f"gold_{minute}_samples"],
+                            1,
+                        )
+                        if totals[f"gold_{minute}_samples"]
+                        else None
+                    ),
+                    cs_samples=totals[f"cs_{minute}_samples"],
+                    avg_cs_diff=(
+                        round(totals[f"cs_{minute}_sum"] / totals[f"cs_{minute}_samples"], 1)
+                        if totals[f"cs_{minute}_samples"]
+                        else None
+                    ),
+                    xp_samples=totals[f"xp_{minute}_samples"],
+                    avg_xp_diff=(
+                        round(totals[f"xp_{minute}_sum"] / totals[f"xp_{minute}_samples"], 1)
+                        if totals[f"xp_{minute}_samples"]
+                        else None
+                    ),
+                )
+                for minute in (10, 15, 20)
+            ]
+            at_15 = checkpoints[1]
+            swap_lane_pick_impact.append(
+                SwapLanePickImpact(
+                    position=position,
+                    team_side=team_side,  # type: ignore[arg-type]
+                    queue_id=queue_id,
+                    swap_outcome=swap_outcome,  # type: ignore[arg-type]
+                    timing=timing,  # type: ignore[arg-type]
+                    patch_version=patch_version,
+                    ally_champion_id=ally_champion_id,
+                    enemy_champion_id=enemy_champion_id,
+                    games=games,
+                    wins=wins,
+                    win_rate=rate(wins, games),
+                    win_rate_ci_low=ci_low,
+                    win_rate_ci_high=ci_high,
+                    gold_lead_samples=gold_lead_samples,
+                    gold_lead_rate_15=(
+                        rate(gold_leads, gold_lead_samples) if gold_lead_samples else None
+                    ),
+                    gold_lead_ci_low_15=gold_lead_ci_low,
+                    gold_lead_ci_high_15=gold_lead_ci_high,
+                    plates_samples=totals["plates_14_samples"],
+                    avg_plates_diff_14=(
+                        round(totals["plates_14_sum"] / totals["plates_14_samples"], 2)
+                        if totals["plates_14_samples"]
+                        else None
+                    ),
+                    outer_towers_samples=totals["outer_towers_20_samples"],
+                    avg_outer_towers_diff_20=(
+                        round(
+                            totals["outer_towers_20_sum"] / totals["outer_towers_20_samples"],
+                            2,
+                        )
+                        if totals["outer_towers_20_samples"]
+                        else None
+                    ),
+                    gold_samples=at_15.gold_samples,
+                    avg_gold_diff_15=at_15.avg_gold_diff,
+                    cs_samples=at_15.cs_samples,
+                    avg_cs_diff_15=at_15.avg_cs_diff,
+                    xp_samples=at_15.xp_samples,
+                    avg_xp_diff_15=at_15.avg_xp_diff,
+                    checkpoints=checkpoints,
+                )
             )
-            for (position, timing), totals in sorted(
-                impact_totals.items(),
-                key=lambda item: (
-                    position_order[item[0][0]],
-                    pick_timing_order[item[0][1]],
-                ),
-            )
-        ]
         impact_rows.sort(
             key=lambda row: row.started_at.isoformat() if row.started_at is not None else "",
             reverse=True,
@@ -657,4 +865,16 @@ class StatsService:
             champion_win_rates=champion_win_rates,
             swap_lane_pick_impact=swap_lane_pick_impact,
             swap_lane_matches=impact_rows,
+            swap_lane_coverage=SwapLaneImpactCoverage(
+                accepted_swap_matches=accepted_swap_matches,
+                with_known_result=known_result_matches,
+                with_resolved_lane_pair=resolved_lane_pairs,
+                analyzed_matches=sum(1 for row in impact_rows if row.swap_outcome == "accepted"),
+                rejected_swap_matches=rejected_swap_matches,
+                rejected_with_known_result=rejected_known_result_matches,
+                rejected_with_resolved_lane_pair=rejected_resolved_lane_pairs,
+                rejected_analyzed_matches=sum(
+                    1 for row in impact_rows if row.swap_outcome == "rejected"
+                ),
+            ),
         )

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -33,6 +34,18 @@ from pick_tracker.integrations.lcu import IntegrationUnavailable, LcuClient, cre
 __all__ = ["LcuCollector"]
 
 logger = logging.getLogger(__name__)
+
+
+def _patch_version(value: object) -> str | None:
+    """Normalize a full League build string to its major.minor patch."""
+    if not isinstance(value, str):
+        return None
+    match = re.match(r"^\s*(\d{1,3})\.(\d{1,2})(?:\.|$)", value)
+    if match is None:
+        return None
+    return f"{int(match.group(1))}.{int(match.group(2))}"
+
+
 POLL_INTERVAL_SECONDS = 0.8
 ACTIVE_SWAP_STATES = {"SENT", "RECEIVED"}
 ACCEPTED_SWAP_STATES = {"ACCEPTED"}
@@ -1563,6 +1576,8 @@ def _build_review_from_history(
         riot_match_id=riot_match_id,
         queue_id=_integer(game.get("queueId")) or queue_id,
         game_mode=_string(game.get("gameMode")) or game_mode,
+        patch_version=_patch_version(game.get("gameVersion"))
+        or _patch_version(game.get("gameVersionString")),
         started_at=started_at,
         ended_at=ended_at,
         duration_seconds=duration,
@@ -1651,7 +1666,12 @@ def _normalize_timeline_event(raw_event: object) -> TimelineEvent | None:
     if not isinstance(raw_event, dict):
         return None
     event_type = _string(raw_event.get("type"))
-    if event_type not in {"CHAMPION_KILL", "WARD_PLACED"}:
+    if event_type not in {
+        "CHAMPION_KILL",
+        "WARD_PLACED",
+        "TURRET_PLATE_DESTROYED",
+        "BUILDING_KILL",
+    }:
         return None
     timestamp = _integer(raw_event.get("timestamp"))
     if timestamp is None or timestamp < 0:
@@ -1674,13 +1694,37 @@ def _normalize_timeline_event(raw_event: object) -> TimelineEvent | None:
             victim_id=victim_id,
             assisting_ids=assisting_ids,
         )
-    participant_id = _positive_integer(raw_event.get("participantId"))
-    if participant_id is None:
+    if event_type == "WARD_PLACED":
+        participant_id = _positive_integer(
+            raw_event.get("participantId") or raw_event.get("creatorId")
+        )
+        if participant_id is None:
+            return None
+        return TimelineEvent(
+            timestamp_ms=timestamp,
+            type="WARD_PLACED",
+            participant_id=participant_id,
+        )
+
+    lane_type = _string(raw_event.get("laneType"))
+    team_id = _integer(raw_event.get("teamId"))
+    if lane_type is None or team_id not in {100, 200}:
         return None
+    if event_type == "TURRET_PLATE_DESTROYED":
+        return TimelineEvent(
+            timestamp_ms=timestamp,
+            type="TURRET_PLATE_DESTROYED",
+            team_id=team_id,
+            lane_type=lane_type,
+        )
     return TimelineEvent(
         timestamp_ms=timestamp,
-        type="WARD_PLACED",
-        participant_id=participant_id,
+        type="BUILDING_KILL",
+        killer_id=_positive_integer(raw_event.get("killerId")),
+        team_id=team_id,
+        lane_type=lane_type,
+        building_type=_string(raw_event.get("buildingType")),
+        tower_type=_string(raw_event.get("towerType")),
     )
 
 
@@ -1848,6 +1892,8 @@ def _build_match_review(
         riot_match_id=riot_match_id,
         queue_id=queue_id,
         game_mode=game_mode,
+        patch_version=_patch_version(payload.get("gameVersion"))
+        or _patch_version(payload.get("gameVersionString")),
         started_at=ended_at - timedelta(seconds=duration) if duration else None,
         ended_at=ended_at,
         duration_seconds=duration,

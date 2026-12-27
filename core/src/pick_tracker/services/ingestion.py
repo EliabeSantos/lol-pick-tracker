@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from pick_tracker.database.models import (
     Match,
+    MatchContextSnapshot,
     MatchDraftPick,
     MatchReviewSnapshot,
     MatchTimelineSnapshot,
@@ -466,6 +467,11 @@ class EventIngestor:
             match.queue_id = event.queue_id
         if event.game_mode is not None:
             match.game_mode = event.game_mode
+        if event.patch_version is not None:
+            if match.context is None:
+                match.context = MatchContextSnapshot(patch_version=event.patch_version)
+            else:
+                match.context.patch_version = event.patch_version
         if event.started_at is not None:
             match.started_at = event.started_at
         if event.ended_at is not None:

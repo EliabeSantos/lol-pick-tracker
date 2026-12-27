@@ -34,6 +34,7 @@ __all__ = [
     "Base",
     "LanePerformance",
     "Match",
+    "MatchContextSnapshot",
     "MatchDraftPick",
     "MatchReviewSnapshot",
     "MatchTimelineSnapshot",
@@ -109,6 +110,12 @@ class Match(Base):
         lazy="selectin",
     )
     timeline: Mapped[MatchTimelineSnapshot | None] = relationship(
+        back_populates="match",
+        cascade="all, delete-orphan",
+        uselist=False,
+        lazy="selectin",
+    )
+    context: Mapped[MatchContextSnapshot | None] = relationship(
         back_populates="match",
         cascade="all, delete-orphan",
         uselist=False,
@@ -292,6 +299,28 @@ class MatchReviewSnapshot(Base):
     )
 
     match: Mapped[Match] = relationship(back_populates="review")
+
+
+class MatchContextSnapshot(Base):
+    """Optional version metadata captured for one match.
+
+    Kept in a separate table so existing user databases gain this data through
+    CREATE TABLE IF NOT EXISTS without altering an existing table.
+    """
+
+    __tablename__ = "match_context_snapshots"
+
+    match_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("matches.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    patch_version: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    captured_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, nullable=False, default=utc_now, server_default=text("CURRENT_TIMESTAMP")
+    )
+
+    match: Mapped[Match] = relationship(back_populates="context")
 
 
 class MatchTimelineSnapshot(Base):

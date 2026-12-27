@@ -118,6 +118,8 @@ export type TimelineMetric =
   | 'deaths'
   | 'assists'
   | 'wards_placed'
+  | 'plates_destroyed'
+  | 'outer_towers_destroyed'
 
 export interface TimelineMetricPoint {
   time_seconds: number
@@ -159,6 +161,7 @@ export interface MatchReview {
   duration_seconds: number | null
   queue_id: number | null
   game_mode: string | null
+  patch_version: string | null
   player_win: boolean | null
   participants: MatchReviewParticipant[]
   teams: MatchReviewTeam[]
@@ -233,32 +236,81 @@ export interface ChampionWinRateStat {
 
 export interface SwapLanePickImpact {
   position: string
+  team_side: 'blue' | 'red' | null
+  queue_id: number | null
+  swap_outcome: 'accepted' | 'rejected'
   timing: 'ally_after' | 'same_phase' | 'ally_before'
+  patch_version: string | null
+  ally_champion_id: number
+  enemy_champion_id: number
   games: number
   wins: number
   win_rate: number
+  win_rate_ci_low: number
+  win_rate_ci_high: number
+  gold_lead_samples: number
+  gold_lead_rate_15: number | null
+  gold_lead_ci_low_15: number
+  gold_lead_ci_high_15: number
+  plates_samples: number
+  avg_plates_diff_14: number | null
+  outer_towers_samples: number
+  avg_outer_towers_diff_20: number | null
   gold_samples: number
   avg_gold_diff_15: number | null
   cs_samples: number
   avg_cs_diff_15: number | null
   xp_samples: number
   avg_xp_diff_15: number | null
+  checkpoints: SwapLaneCheckpointStat[]
+}
+
+export interface SwapLaneCheckpointStat {
+  minute: 10 | 15 | 20
+  gold_samples: number
+  avg_gold_diff: number | null
+  cs_samples: number
+  avg_cs_diff: number | null
+  xp_samples: number
+  avg_xp_diff: number | null
+}
+
+export interface SwapLaneImpactCoverage {
+  accepted_swap_matches: number
+  with_known_result: number
+  with_resolved_lane_pair: number
+  analyzed_matches: number
+  rejected_swap_matches: number
+  rejected_with_known_result: number
+  rejected_with_resolved_lane_pair: number
+  rejected_analyzed_matches: number
 }
 
 export interface SwapLaneMatchReport {
   riot_match_id: string
   started_at: string | null
   queue_id: number | null
+  team_side: 'blue' | 'red' | null
   position: string
+  swap_outcome: 'accepted' | 'rejected'
   ally_champion_id: number
   enemy_champion_id: number
+  patch_version: string | null
   timing: 'ally_after' | 'same_phase' | 'ally_before'
   ally_pick_phase: number
   enemy_pick_phase: number
   player_win: boolean
+  plates_diff_14: number | null
+  outer_towers_diff_20: number | null
+  gold_diff_10: number | null
   gold_diff_15: number | null
+  gold_diff_20: number | null
+  cs_diff_10: number | null
   cs_diff_15: number | null
+  cs_diff_20: number | null
+  xp_diff_10: number | null
   xp_diff_15: number | null
+  xp_diff_20: number | null
 }
 
 export interface DraftStats {
@@ -269,6 +321,7 @@ export interface DraftStats {
   champion_win_rates: ChampionWinRateStat[]
   swap_lane_pick_impact: SwapLanePickImpact[]
   swap_lane_matches: SwapLaneMatchReport[]
+  swap_lane_coverage: SwapLaneImpactCoverage
 }
 
 export interface MatchSummary {

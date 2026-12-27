@@ -509,6 +509,8 @@ class TestTimelineAnalysis:
             "damage_to_champions",
             "vision_score",
             "items",
+            "plates_destroyed",
+            "outer_towers_destroyed",
         ]
 
         partner = timeline.swap_partner
@@ -715,7 +717,7 @@ class TestTimelineAnalysis:
         assert [p.value for p in target.metrics["gold"]] == [900, None]
         assert [p.value for p in target.metrics["cs"]] == [None, None]
 
-    def test_no_accepted_swap_notice_without_charts_target(self, session):
+    def test_rejected_swap_uses_requested_lane_and_reports_missing_partner(self, session):
         match = make_match(session, "LCU-no-swap-timeline", player_win=True)
         add_swap(session, match, accepted=False, requester_position="TOP")
         session.add(
@@ -735,7 +737,8 @@ class TestTimelineAnalysis:
         timeline = _service(session).review(match.id).timeline
 
         assert timeline is not None
-        assert timeline.notice == "no_accepted_swap"
+        assert timeline.notice == "swap_partner_unresolved"
+        assert timeline.swap_accepted is False
         assert timeline.comparison_target is None
         assert timeline.swap_partner is None
 

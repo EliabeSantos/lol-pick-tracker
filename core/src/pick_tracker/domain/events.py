@@ -118,6 +118,7 @@ class MatchReviewRecorded(_Event):
     riot_match_id: str
     queue_id: int | None = None
     game_mode: str | None = None
+    patch_version: str | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
     duration_seconds: int | None = None
@@ -146,11 +147,20 @@ class TimelineEvent(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     timestamp_ms: int = Field(ge=0)
-    type: Literal["CHAMPION_KILL", "WARD_PLACED"]
+    type: Literal[
+        "CHAMPION_KILL",
+        "WARD_PLACED",
+        "TURRET_PLATE_DESTROYED",
+        "BUILDING_KILL",
+    ]
     participant_id: int | None = None
     killer_id: int | None = None
     victim_id: int | None = None
     assisting_ids: list[int] = Field(default_factory=list)
+    team_id: int | None = None
+    lane_type: str | None = None
+    building_type: str | None = None
+    tower_type: str | None = None
 
 
 class TimelineFrame(BaseModel):

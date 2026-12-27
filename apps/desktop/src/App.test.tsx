@@ -71,6 +71,16 @@ const EMPTY_DRAFT: DraftStats = {
   champion_win_rates: [],
   swap_lane_pick_impact: [],
   swap_lane_matches: [],
+  swap_lane_coverage: {
+    accepted_swap_matches: 0,
+    with_known_result: 0,
+    with_resolved_lane_pair: 0,
+    analyzed_matches: 0,
+    rejected_swap_matches: 0,
+    rejected_with_known_result: 0,
+    rejected_with_resolved_lane_pair: 0,
+    rejected_analyzed_matches: 0,
+  },
 }
 
 const SETTINGS: AppSettings = {

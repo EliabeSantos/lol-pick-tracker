@@ -32,6 +32,8 @@ __all__ = [
     "PositionStat",
     "PositionStats",
     "PositionWinRateStat",
+    "SwapLaneCheckpointStat",
+    "SwapLaneImpactCoverage",
     "SwapLaneMatchReport",
     "SwapLanePickImpact",
     "SwapStats",
@@ -160,34 +162,83 @@ class ChampionWinRateStat(_Dto):
     win_rate: float
 
 
+class SwapLaneCheckpointStat(_Dto):
+    minute: Literal[10, 15, 20]
+    gold_samples: int
+    avg_gold_diff: float | None
+    cs_samples: int
+    avg_cs_diff: float | None
+    xp_samples: int
+    avg_xp_diff: float | None
+
+
+class SwapLaneImpactCoverage(_Dto):
+    accepted_swap_matches: int = 0
+    with_known_result: int = 0
+    with_resolved_lane_pair: int = 0
+    analyzed_matches: int = 0
+    rejected_swap_matches: int = 0
+    rejected_with_known_result: int = 0
+    rejected_with_resolved_lane_pair: int = 0
+    rejected_analyzed_matches: int = 0
+
+
 class SwapLanePickImpact(_Dto):
     position: str
+    team_side: Literal["blue", "red"] | None = None
+    queue_id: int | None = None
+    swap_outcome: Literal["accepted", "rejected"]
     timing: Literal["ally_after", "same_phase", "ally_before"]
+    patch_version: str | None
+    ally_champion_id: int
+    enemy_champion_id: int
     games: int
     wins: int
     win_rate: float
+    win_rate_ci_low: float
+    win_rate_ci_high: float
+    gold_lead_samples: int
+    gold_lead_rate_15: float | None
+    gold_lead_ci_low_15: float
+    gold_lead_ci_high_15: float
+    plates_samples: int
+    avg_plates_diff_14: float | None
+    outer_towers_samples: int
+    avg_outer_towers_diff_20: float | None
     gold_samples: int
     avg_gold_diff_15: float | None
     cs_samples: int
     avg_cs_diff_15: float | None
     xp_samples: int
     avg_xp_diff_15: float | None
+    checkpoints: list[SwapLaneCheckpointStat] = Field(default_factory=list)
 
 
 class SwapLaneMatchReport(_Dto):
     riot_match_id: str
     started_at: datetime | None
     queue_id: int | None
+    team_side: Literal["blue", "red"] | None = None
     position: str
+    swap_outcome: Literal["accepted", "rejected"]
     ally_champion_id: int
     enemy_champion_id: int
+    patch_version: str | None
     timing: Literal["ally_after", "same_phase", "ally_before"]
     ally_pick_phase: int
     enemy_pick_phase: int
     player_win: bool
+    plates_diff_14: int | None
+    outer_towers_diff_20: int | None
+    gold_diff_10: int | None
     gold_diff_15: int | None
+    gold_diff_20: int | None
+    cs_diff_10: int | None
     cs_diff_15: int | None
+    cs_diff_20: int | None
+    xp_diff_10: int | None
     xp_diff_15: int | None
+    xp_diff_20: int | None
 
 
 class DraftStats(_Dto):
@@ -198,6 +249,7 @@ class DraftStats(_Dto):
     champion_win_rates: list[ChampionWinRateStat]
     swap_lane_pick_impact: list[SwapLanePickImpact] = Field(default_factory=list)
     swap_lane_matches: list[SwapLaneMatchReport] = Field(default_factory=list)
+    swap_lane_coverage: SwapLaneImpactCoverage = Field(default_factory=SwapLaneImpactCoverage)
 
 
 class MatchSummary(_Dto):
@@ -275,6 +327,8 @@ TimelineMetric = Literal[
     "deaths",
     "assists",
     "wards_placed",
+    "plates_destroyed",
+    "outer_towers_destroyed",
 ]
 
 
@@ -320,6 +374,7 @@ class MatchReview(_Dto):
     duration_seconds: int | None
     queue_id: int | None
     game_mode: str | None
+    patch_version: str | None = None
     player_win: bool | None
     participants: list[MatchReviewParticipant]
     teams: list[MatchReviewTeam]
