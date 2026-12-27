@@ -39,7 +39,7 @@ class CoreConfig:
     data_dir: Path = field(default_factory=default_data_dir)
     db_url: str | None = None
     log_level: str = "INFO"
-    app_version: str = "0.1.8"
+    app_version: str = "0.1.9"
 
     @property
     def database_path(self) -> Path:

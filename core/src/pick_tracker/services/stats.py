@@ -375,6 +375,9 @@ class StatsService:
             matches_with_accepted=_count(session, _HAS_ACCEPTED),
             matches_with_rejected_only=_count(session, rejected_only),
             matches_without_requests=_count(session, no_requests),
+            known_results_when_accepted=known_acc,
+            known_results_when_rejected=known_rej,
+            known_results_without_requests=known_none,
             win_rate_when_accepted=rate(wins_acc, known_acc),
             win_rate_when_rejected=rate(wins_rej, known_rej),
             win_rate_without_requests=rate(wins_none, known_none),
@@ -417,6 +420,7 @@ class StatsService:
                     rejected=rejected_i,
                     unknown=max(int(total) - accepted_i - rejected_i, 0),
                     acceptance_rate=rate(accepted_i, known),
+                    known_results_when_accepted=known_result,
                     win_rate_when_accepted=rate(wins, known_result),
                 )
             )
@@ -737,18 +741,23 @@ class StatsService:
             for position in _DRAFT_POSITIONS
             if sum(timing_totals[position][key][0] for key in _TIMING_KEYS) > 0
         ]
-        champion_win_rates = [
-            ChampionWinRateStat(
-                champion_id=champion_id,
-                games=games,
-                wins=wins,
-                win_rate=rate(wins, games),
+        champion_win_rates: list[ChampionWinRateStat] = []
+        for champion_id, (games, wins) in sorted(
+            champion_totals.items(), key=lambda item: (-item[1][0], item[0])
+        ):
+            if games <= 0:
+                continue
+            ci_low, ci_high = _wilson_interval(wins, games)
+            champion_win_rates.append(
+                ChampionWinRateStat(
+                    champion_id=champion_id,
+                    games=games,
+                    wins=wins,
+                    win_rate=rate(wins, games),
+                    win_rate_ci_low=ci_low,
+                    win_rate_ci_high=ci_high,
+                )
             )
-            for champion_id, (games, wins) in sorted(
-                champion_totals.items(), key=lambda item: (-item[1][0], item[0])
-            )
-            if games > 0
-        ]
         pick_timing_order = {"ally_after": 0, "same_phase": 1, "ally_before": 2}
         swap_outcome_order = {"accepted": 0, "rejected": 1}
         swap_lane_pick_impact: list[SwapLanePickImpact] = []

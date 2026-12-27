@@ -178,6 +178,9 @@ export interface SwapStats {
   matches_with_accepted: number
   matches_with_rejected_only: number
   matches_without_requests: number
+  known_results_when_accepted: number
+  known_results_when_rejected: number
+  known_results_without_requests: number
   win_rate_when_accepted: number
   win_rate_when_rejected: number
   win_rate_without_requests: number
@@ -190,6 +193,7 @@ export interface PositionStat {
   rejected: number
   unknown: number
   acceptance_rate: number
+  known_results_when_accepted: number
   win_rate_when_accepted: number
 }
 
@@ -232,6 +236,8 @@ export interface ChampionWinRateStat {
   games: number
   wins: number
   win_rate: number
+  win_rate_ci_low: number
+  win_rate_ci_high: number
 }
 
 export interface SwapLanePickImpact {

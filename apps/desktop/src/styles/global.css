@@ -474,8 +474,15 @@ body {
 .swap-pick-orders { display: grid; gap: .2rem; font-variant-numeric: tabular-nums; }
 
 .bar-row__label {
+  display: grid;
+  gap: 2px;
   color: var(--text-dim);
   font-size: 13px;
+}
+
+.bar-row__label small {
+  color: var(--text-faint);
+  font-size: 10px;
 }
 
 .bar-row__track {
@@ -723,6 +730,84 @@ input[type='search']:focus {
 .lane-impact-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }
 .lane-impact-heading .panel__title { margin-bottom: 0; }
 
+.champion-history-list {
+  display: grid;
+  gap: 9px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.champion-history-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.8fr) minmax(240px, 1.2fr);
+  align-items: center;
+  gap: 18px;
+  padding: 11px 13px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.champion-history-row__identity {
+  display: grid;
+  gap: 4px;
+}
+
+.champion-history-row__identity > span:last-child,
+.champion-history-row__result small {
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+.champion-history-row__result {
+  display: grid;
+  gap: 5px;
+}
+
+.champion-history-row__result > div:first-child {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.champion-history-row__result strong {
+  color: var(--text);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.champion-history-row__result > div:first-child span {
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.champion-history-row__track {
+  position: relative;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--border);
+}
+
+.champion-history-row__interval {
+  position: absolute;
+  top: 1px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--accent-strong);
+  opacity: 0.7;
+}
+
+.champion-history-row__point {
+  position: absolute;
+  top: -3px;
+  width: 3px;
+  height: 13px;
+  transform: translateX(-50%);
+  border-radius: 2px;
+  background: var(--text);
+}
+
 /* ---------- infinite scroll ---------------------------------------------- */
 
 .history-footer {
@@ -969,6 +1054,11 @@ input[type='search']:focus {
 
   .bar-row__value {
     text-align: left;
+  }
+
+  .champion-history-row {
+    grid-template-columns: 1fr;
+    gap: 9px;
   }
 
   .detail-list__row {

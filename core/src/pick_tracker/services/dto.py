@@ -106,6 +106,9 @@ class SwapStats(_Dto):
     matches_with_accepted: int
     matches_with_rejected_only: int
     matches_without_requests: int
+    known_results_when_accepted: int
+    known_results_when_rejected: int
+    known_results_without_requests: int
     win_rate_when_accepted: float
     win_rate_when_rejected: float
     win_rate_without_requests: float
@@ -118,6 +121,7 @@ class PositionStat(_Dto):
     rejected: int
     unknown: int
     acceptance_rate: float
+    known_results_when_accepted: int
     win_rate_when_accepted: float
 
 
@@ -160,6 +164,8 @@ class ChampionWinRateStat(_Dto):
     games: int
     wins: int
     win_rate: float
+    win_rate_ci_low: float
+    win_rate_ci_high: float
 
 
 class SwapLaneCheckpointStat(_Dto):
