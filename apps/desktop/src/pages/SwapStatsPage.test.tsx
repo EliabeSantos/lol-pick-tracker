@@ -239,8 +239,12 @@ describe('SwapStatsPage', () => {
 
     expect(await screen.findByTestId('stat-Accepted')).toHaveTextContent('6')
     const positionsRegion = screen.getByRole('region', { name: 'Position-based statistics' })
-    const table = await within(positionsRegion).findByRole('table')
-    const cells = within(table).getByRole('row', { name: /Top/ })
+    expect(within(positionsRegion).getByRole('img', { name: 'Position-based statistics' })).toBeInTheDocument()
+    const table = within(positionsRegion)
+      .getAllByRole('table')
+      .find((candidate) => candidate.classList.contains('data-table'))
+    expect(table).toBeDefined()
+    const cells = within(table!).getByRole('row', { name: /Top/ })
     expect(within(cells).getByText('Top')).toBeInTheDocument()
     expect(within(cells).getByText('5')).toBeInTheDocument()
     expect(within(cells).getByText('80.0%')).toBeInTheDocument()
@@ -269,8 +273,8 @@ describe('SwapStatsPage', () => {
     expect(within(firstPickChartRow).getByText('66.7%')).toBeInTheDocument()
 
     const timingRegion = screen.getByRole('region', { name: 'Pick timing vs enemy same lane' })
-    expect(within(timingRegion).getByText('Picked before counterpart')).toBeInTheDocument()
-    expect(within(timingRegion).getByText('Picked after counterpart')).toBeInTheDocument()
+    expect(within(timingRegion).getAllByText('Picked before counterpart').length).toBeGreaterThan(0)
+    expect(within(timingRegion).getAllByText('Picked after counterpart').length).toBeGreaterThan(0)
     const timingTables = within(timingRegion).getAllByRole('table')
     const supportBeforeRow = within(timingTables[1]).getByRole('row', { name: /Support: Picked before counterpart/ })
     const supportSameRow = within(timingTables[1]).getByRole('row', { name: /Support: Same phase/ })
@@ -281,7 +285,58 @@ describe('SwapStatsPage', () => {
     expect(within(supportAfterRow).getByText('0.0%')).toBeInTheDocument()
 
     const championRegion = screen.getByRole('region', { name: 'Your results by champion' })
-    expect(within(championRegion).getByRole('row', { name: /75.0%/ })).toBeInTheDocument()
+    expect(within(championRegion).getByRole('img', { name: 'Your results by champion' })).toBeInTheDocument()
+    const championTable = within(championRegion)
+      .getAllByRole('table')
+      .find((candidate) => candidate.classList.contains('data-table'))
+    expect(championTable).toBeDefined()
+    expect(within(championTable!).getByRole('row', { name: /75.0%/ })).toBeInTheDocument()
+  })
+
+  it('renders lane impact timeline charts with accepted and rejected averages', async () => {
+    const draftWithRejectedMatch: DraftStats = {
+      ...SEEDED_DRAFT,
+      swap_lane_matches: [
+        ...SEEDED_DRAFT.swap_lane_matches,
+        {
+          ...SEEDED_DRAFT.swap_lane_matches[0],
+          riot_match_id: 'NA1-5678',
+          swap_outcome: 'rejected',
+          gold_diff_10: -150,
+          gold_diff_15: -300,
+          gold_diff_20: -450,
+          cs_diff_10: -2,
+          cs_diff_15: -4,
+          cs_diff_20: -6,
+          xp_diff_10: -20,
+          xp_diff_15: -60,
+          xp_diff_20: -90,
+        },
+      ],
+    }
+    mockedRequest.mockImplementation(((method: string) => {
+      if (method === 'stats.swaps') return Promise.resolve(EMPTY_SWAPS)
+      if (method === 'stats.positions') return Promise.resolve(EMPTY_POSITIONS)
+      if (method === 'stats.draft') return Promise.resolve(draftWithRejectedMatch)
+      return Promise.reject(new Error(`unexpected method: ${method}`))
+    }) as never)
+
+    render(<SwapStatsPage />)
+
+    const laneRegion = await screen.findByRole('region', { name: 'Win rate by final lane' })
+    expect(within(laneRegion).getByRole('img', { name: 'Win rate by final lane' })).toBeInTheDocument()
+
+    const impactRegion = screen.getByRole('region', { name: 'Lane impact after an accepted swap' })
+    for (const metric of ['Gold', 'CS', 'XP']) {
+      expect(within(impactRegion).getByRole('img', { name: metric })).toBeInTheDocument()
+    }
+    const goldTable = within(impactRegion).getAllByRole('table').find((candidate) =>
+      candidate.getAttribute('aria-label') === 'Gold',
+    )
+    expect(goldTable).toBeDefined()
+    const tenMinuteRow = within(goldTable!).getByRole('row', { name: /10 min/ })
+    expect(within(tenMinuteRow).getByText('+200')).toBeInTheDocument()
+    expect(within(tenMinuteRow).getByText('-150')).toBeInTheDocument()
   })
 
   it('shows an error state when the core fails', async () => {

@@ -320,7 +320,7 @@ function DraftStatistics({ draft }: { draft: DraftStats }) {
               />
             </section>
             {draft.timing_by_position.length > 0 ? (
-              <section aria-label={t('stats.pickTiming')}>
+              <section aria-label={t('stats.pickTimingByLane')}>
                 <h3 className="panel__subtitle">{t('stats.position')}</h3>
                 <GroupedRateChart
                   label={t('stats.pickTiming')}
@@ -586,52 +586,54 @@ export default function SwapStatsPage() {
           <EmptyState title={t('swaps.emptyTitle')} description={t('swaps.emptyDescription')} />
         ) : null}
         {positions && positions.items.length > 0 ? (
-          <RequestMixChart
-            label={t('swaps.positionStatistics')}
-            segmentLabels={[t('common.accepted'), t('common.rejected'), t('swaps.unknownOutcomes')]}
-            rows={positions.items.map((item) => ({
-              label: formatPosition(item.position),
-              accepted: item.accepted,
-              rejected: item.rejected,
-              unknown: item.unknown,
-              acceptanceRate: item.acceptance_rate,
-              winRate: item.known_results_when_accepted ? item.win_rate_when_accepted : null,
-              games: item.known_results_when_accepted,
-            }))}
-          />
-          <details className="stats-details">
-            <summary>{t('stats.openDetailedData')}</summary>
-            <div className="table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th scope="col">{t('swaps.position')}</th>
-                    <th scope="col">{t('swaps.requests')}</th>
-                    <th scope="col">{t('common.accepted')}</th>
-                    <th scope="col">{t('common.rejected')}</th>
-                    <th scope="col">{t('swaps.unknownOutcomes')}</th>
-                    <th scope="col">{t('swaps.acceptanceRate')}</th>
-                    <th scope="col">{t('stats.knownResults')}</th>
-                    <th scope="col">{t('swaps.winRateAccepted')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {positions.items.map((item) => (
-                    <tr key={item.position ?? 'unknown'}>
-                      <td>{formatPosition(item.position)}</td>
-                      <td>{item.requests}</td>
-                      <td>{item.accepted}</td>
-                      <td>{item.rejected}</td>
-                      <td>{item.unknown}</td>
-                      <td>{formatPercent(item.acceptance_rate)}</td>
-                      <td>{item.known_results_when_accepted}</td>
-                      <td>{item.known_results_when_accepted ? formatPercent(item.win_rate_when_accepted) : '—'}</td>
+          <>
+            <RequestMixChart
+              label={t('swaps.positionStatistics')}
+              segmentLabels={[t('common.accepted'), t('common.rejected'), t('swaps.unknownOutcomes')]}
+              rows={positions.items.map((item) => ({
+                label: formatPosition(item.position),
+                accepted: item.accepted,
+                rejected: item.rejected,
+                unknown: item.unknown,
+                acceptanceRate: item.acceptance_rate,
+                winRate: item.known_results_when_accepted ? item.win_rate_when_accepted : null,
+                games: item.known_results_when_accepted,
+              }))}
+            />
+            <details className="stats-details">
+              <summary>{t('stats.openDetailedData')}</summary>
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">{t('swaps.position')}</th>
+                      <th scope="col">{t('swaps.requests')}</th>
+                      <th scope="col">{t('common.accepted')}</th>
+                      <th scope="col">{t('common.rejected')}</th>
+                      <th scope="col">{t('swaps.unknownOutcomes')}</th>
+                      <th scope="col">{t('swaps.acceptanceRate')}</th>
+                      <th scope="col">{t('stats.knownResults')}</th>
+                      <th scope="col">{t('swaps.winRateAccepted')}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </details>
+                  </thead>
+                  <tbody>
+                    {positions.items.map((item) => (
+                      <tr key={item.position ?? 'unknown'}>
+                        <td>{formatPosition(item.position)}</td>
+                        <td>{item.requests}</td>
+                        <td>{item.accepted}</td>
+                        <td>{item.rejected}</td>
+                        <td>{item.unknown}</td>
+                        <td>{formatPercent(item.acceptance_rate)}</td>
+                        <td>{item.known_results_when_accepted}</td>
+                        <td>{item.known_results_when_accepted ? formatPercent(item.win_rate_when_accepted) : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          </>
         ) : null}
       </section>
 

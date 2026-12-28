@@ -32,6 +32,21 @@ const chartColors = {
 const chartBox = { width: 760, left: 46, right: 18, top: 18, bottom: 58 }
 const gameCount = (count: number) => `${count} ${t(count === 1 ? 'common.game' : 'common.games')}`
 
+function linePath(points: Array<{ x: number; y: number | null }>): string {
+  let segmentOpen = false
+  return points
+    .reduce((result, point) => {
+      if (point.y === null) {
+        segmentOpen = false
+        return result
+      }
+      const command = segmentOpen ? 'L' : 'M'
+      segmentOpen = true
+      return `${result}${command}${point.x},${point.y} `
+    }, '')
+    .trim()
+}
+
 function ChartDataTable({ label, rows, categoryLabel }: { label: string; rows: RateChartDatum[]; categoryLabel?: string }) {
   return (
     <table className="visually-hidden" aria-label={label}>
@@ -43,8 +58,8 @@ function ChartDataTable({ label, rows, categoryLabel }: { label: string; rows: R
         </tr>
       </thead>
       <tbody>
-        {rows.map((row) => (
-          <tr key={row.label}>
+        {rows.map((row, index) => (
+          <tr key={`${row.label}-${index}`}>
             <th scope="row">{row.label}</th>
             <td>{row.value === null ? '—' : formatPercent(row.value)}</td>
             <td>{gameCount(row.games)}</td>
@@ -165,25 +180,16 @@ export function LineRateChart({
     x: chartBox.left + step * index,
     y: row.value === null ? null : chartBox.top + (1 - row.value) * plotHeight,
   }))
-  let segmentOpen = false
-  const path = points.reduce((result, point) => {
-    if (point.y === null) {
-      segmentOpen = false
-      return result
-    }
-    const command = segmentOpen ? 'L' : 'M'
-    segmentOpen = true
-    return `${result}${command}${point.x},${point.y} `
-  }, '')
+  const path = linePath(points)
 
   return (
     <div className="stats-chart">
       <svg className="stats-chart__svg" viewBox={`0 0 ${chartBox.width} ${height}`} role="img" aria-label={label}>
         <ChartAxis height={height} plotHeight={plotHeight} />
-        <path className={`stats-chart__line stats-chart__line--${color}`} d={path.trim()} />
+        <path className={`stats-chart__line stats-chart__line--${color}`} d={path} />
         {points.map(({ row, x, y }, index) => (
           <g key={row.label}>
-            {y !== null ? (
+            {y !== null && row.value !== null ? (
               <circle className={`stats-chart__point stats-chart__point--${color}`} cx={x} cy={y} r="4.5">
                   <title>{`${row.label}: ${formatPercent(row.value)}, ${gameCount(row.games)}`}</title>
               </circle>
@@ -195,7 +201,7 @@ export function LineRateChart({
             {(rows.length <= 12 || index % 3 === 0 || index === rows.length - 1) ? (
               <text className="stats-chart__label" x={x} y={height - chartBox.bottom + 20} textAnchor="middle">{row.label}</text>
             ) : null}
-            {rows.length <= 8 && y !== null ? (
+            {rows.length <= 8 && y !== null && row.value !== null ? (
               <text className="stats-chart__value" x={x} y={y - 11} textAnchor="middle">{formatPercent(row.value)}</text>
             ) : null}
           </g>
@@ -355,14 +361,18 @@ export function ConfidenceIntervalChart({
         })}
         {rows.map((row, index) => {
           const y = top + index * rowHeight
-          const pointX = left + row.value * plotWidth
+          const pointX = row.value === null ? null : left + row.value * plotWidth
           return (
             <g key={row.label}>
               <text className="stats-chart__label" x={left - 12} y={y + 5} textAnchor="end">{row.label}</text>
               <line className="stats-chart__interval" x1={left + row.low * plotWidth} x2={left + row.high * plotWidth} y1={y} y2={y} />
               <line className="stats-chart__interval-cap" x1={left + row.low * plotWidth} x2={left + row.low * plotWidth} y1={y - 5} y2={y + 5} />
               <line className="stats-chart__interval-cap" x1={left + row.high * plotWidth} x2={left + row.high * plotWidth} y1={y - 5} y2={y + 5} />
-              <circle className="stats-chart__interval-point" cx={pointX} cy={y} r="4.5"><title>{`${row.label}: ${formatPercent(row.value)}, ${t('stats.confidenceRange', { low: formatPercent(row.low), high: formatPercent(row.high) })}, ${gameCount(row.games)}`}</title></circle>
+              {pointX !== null && row.value !== null ? (
+                <circle className="stats-chart__interval-point" cx={pointX} cy={y} r="4.5"><title>{`${row.label}: ${formatPercent(row.value)}, ${t('stats.confidenceRange', { low: formatPercent(row.low), high: formatPercent(row.high) })}, ${gameCount(row.games)}`}</title></circle>
+              ) : (
+                <text className="stats-chart__interval-sample" x={left} y={y + 4} textAnchor="middle">—</text>
+              )}
               <text className="stats-chart__interval-sample" x={width - 2} y={y + 4} textAnchor="end">{gameCount(row.games)}</text>
             </g>
           )
@@ -409,18 +419,11 @@ export function CheckpointLineChart({
           return <g key={index}><line className={tick === 0 ? 'stats-chart__zero' : 'stats-chart__interval-grid'} x1={left} x2={width - right} y1={y} y2={y} /><text className="stats-chart__axis-label" x={left - 8} y={y + 4} textAnchor="end">{formatValue(tick)}</text></g>
         })}
         {series.map((item) => {
-          let segmentOpen = false
-          const path = points.reduce((result, point, index) => {
+          const path = linePath(points.map((point, index) => {
             const value = point[item.key]
-            if (value === null) {
-              segmentOpen = false
-              return result
-            }
-            const command = segmentOpen ? 'L' : 'M'
-            segmentOpen = true
-            return `${result}${command}${xFor(index)},${yFor(value)} `
-          }, '')
-          return <path key={item.key} className={`stats-chart__line stats-chart__line--${item.color}`} d={path.trim()} />
+            return { x: xFor(index), y: value === null ? null : yFor(value) }
+          }))
+          return <path key={item.key} className={`stats-chart__line stats-chart__line--${item.color}`} d={path} />
         })}
         {points.map((point, index) => (
           <g key={point.minute}>
