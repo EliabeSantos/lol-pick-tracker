@@ -176,6 +176,20 @@ const QUEUE_LABEL_KEYS: Record<number, TranslationKey> = {
   450: 'stats.queueAram',
 }
 
+const WEEKDAY_LABEL_KEYS: Record<number, TranslationKey> = {
+  0: 'stats.weekdayMonday',
+  1: 'stats.weekdayTuesday',
+  2: 'stats.weekdayWednesday',
+  3: 'stats.weekdayThursday',
+  4: 'stats.weekdayFriday',
+  5: 'stats.weekdaySaturday',
+  6: 'stats.weekdaySunday',
+}
+
+function hourLabel(hour: number): string {
+  return `${String(hour).padStart(2, '0')}:00`
+}
+
 function queueLabel(queueId: number | null): string {
   if (queueId === null) return '—'
   const label = QUEUE_LABEL_KEYS[queueId]
@@ -254,7 +268,9 @@ function DraftStatistics({ draft }: { draft: DraftStats }) {
     draft.pick_order_stats.length === 0 &&
     timingGames === 0 &&
     draft.swap_lane_pick_impact.length === 0 &&
-    draft.champion_win_rates.length === 0
+    draft.champion_win_rates.length === 0 &&
+    !draft.weekday_win_rates.some((item) => item.games > 0) &&
+    !draft.hour_win_rates.some((item) => item.games > 0)
 
   if (isEmpty) {
     return (
@@ -266,10 +282,46 @@ function DraftStatistics({ draft }: { draft: DraftStats }) {
 
   return (
     <div className="draft-statistics">
+      {draft.weekday_win_rates.some((item) => item.games > 0) || draft.hour_win_rates.some((item) => item.games > 0) ? (
+        <section className="panel draft-stats__play-time" aria-label={t('stats.playTimeTitle')}>
+          <h2 className="panel__title">{t('stats.playTimeTitle')}</h2>
+          <p className="panel__note">{t('stats.playTimeNote')}</p>
+          <div className="play-time-charts">
+            <section aria-label={t('stats.weekdayWinRate')}>
+              <h3 className="panel__subtitle">{t('stats.weekdayWinRate')}</h3>
+              <RateBars
+                rows={draft.weekday_win_rates.map((item) => ({
+                  label: t(WEEKDAY_LABEL_KEYS[item.bucket]),
+                  value: item.win_rate,
+                  games: item.games,
+                }))}
+              />
+            </section>
+            <section aria-label={t('stats.hourWinRate')}>
+              <h3 className="panel__subtitle">{t('stats.hourWinRate')}</h3>
+              <RateBars
+                rows={draft.hour_win_rates.map((item) => ({
+                  label: hourLabel(item.bucket),
+                  value: item.win_rate,
+                  games: item.games,
+                }))}
+              />
+            </section>
+          </div>
+        </section>
+      ) : null}
+
       {draft.position_win_rates.length > 0 ? (
         <section className="panel draft-stats__position" aria-label={t('stats.positionWinRates')}>
           <h2 className="panel__title">{t('stats.positionWinRates')}</h2>
-          <div className="table-wrap">
+          <RateBars
+            rows={draft.position_win_rates.map((item) => ({
+              label: formatPosition(item.position),
+              value: item.win_rate,
+              games: item.games,
+            }))}
+          />
+          <div className="visually-hidden">
             <table className="data-table">
               <thead>
                 <tr>
@@ -296,7 +348,14 @@ function DraftStatistics({ draft }: { draft: DraftStats }) {
       {draft.pick_order_stats.length > 0 ? (
         <section className="panel draft-stats__pick-order" aria-label={t('stats.pickOrder')}>
           <h2 className="panel__title">{t('stats.pickOrder')}</h2>
-          <div className="table-wrap">
+          <RateBars
+            rows={draft.pick_order_stats.map((item) => ({
+              label: t('stats.pickOrderValue', { n: item.pick_order }),
+              value: item.win_rate,
+              games: item.games,
+            }))}
+          />
+          <div className="visually-hidden">
             <table className="data-table">
               <thead>
                 <tr>

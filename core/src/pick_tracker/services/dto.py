@@ -145,6 +145,13 @@ class PickOrderStat(_Dto):
     win_rate: float
 
 
+class TimeBucketWinRateStat(_Dto):
+    bucket: int
+    games: int
+    wins: int
+    win_rate: float | None
+
+
 class TimingBreakdown(_Dto):
     games: int
     wins: int
@@ -252,6 +259,8 @@ class SwapLaneMatchReport(_Dto):
 class DraftStats(_Dto):
     position_win_rates: list[PositionWinRateStat]
     pick_order_stats: list[PickOrderStat]
+    weekday_win_rates: list[TimeBucketWinRateStat] = Field(default_factory=list)
+    hour_win_rates: list[TimeBucketWinRateStat] = Field(default_factory=list)
     timing_overall: PickTimingStats
     timing_by_position: list[PositionPickTimingStat]
     champion_win_rates: list[ChampionWinRateStat]

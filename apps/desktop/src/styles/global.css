@@ -223,10 +223,13 @@ button, a, summary { -webkit-tap-highlight-color: transparent; }
 .lane-impact-cell small { color: var(--muted-low); font-size: 9px; white-space: nowrap; }
 .draft-statistics { display: flex; flex-direction: column; gap: 15px; }
 .draft-stats__lane-impact { order: 0; border-color: #31525a; }
-.draft-stats__position { order: 1; }
-.draft-stats__pick-timing { order: 2; }
-.draft-stats__pick-order { order: 3; }
-.draft-stats__champions { order: 4; }
+.draft-stats__play-time { order: 1; }
+.draft-stats__position { order: 2; }
+.draft-stats__pick-timing { order: 3; }
+.draft-stats__pick-order { order: 4; }
+.draft-stats__champions { order: 5; }
+.play-time-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; margin-top: 16px; }
+.play-time-charts > section { min-width: 0; }
 .draft-stats__lane-impact .data-table { min-width: 1440px; }
 .champion-history-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
 .champion-history-row { display: grid; grid-template-columns: minmax(180px, 0.8fr) minmax(200px, 1fr); gap: 20px; padding: 13px 0; border-top: 1px solid var(--line); }
@@ -425,6 +428,7 @@ button, a, summary { -webkit-tap-highlight-color: transparent; }
   .impact-group { padding: 12px 0; border-top: 1px solid rgba(189, 227, 208, 0.16); }
   .impact-group__value { font-size: 43px; }
   .panel { padding: 16px; }
+  .play-time-charts { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   .bar-row { grid-template-columns: minmax(0, 1fr) 58px; gap: 7px 10px; }
   .bar-row__label { grid-column: 1 / -1; }
   .bar-row__track { grid-column: 1; }

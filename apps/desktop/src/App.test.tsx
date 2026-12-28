@@ -67,6 +67,8 @@ const EMPTY_SWAPS: SwapStats = {
 const EMPTY_DRAFT: DraftStats = {
   position_win_rates: [],
   pick_order_stats: [],
+  weekday_win_rates: [],
+  hour_win_rates: [],
   timing_overall: {
     before: { games: 0, wins: 0, win_rate: 0 },
     same_phase: { games: 0, wins: 0, win_rate: 0 },

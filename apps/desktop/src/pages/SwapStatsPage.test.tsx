@@ -33,6 +33,8 @@ const ZERO_BREAKDOWN = { games: 0, wins: 0, win_rate: 0 }
 const EMPTY_DRAFT: DraftStats = {
   position_win_rates: [],
   pick_order_stats: [],
+  weekday_win_rates: [],
+  hour_win_rates: [],
   timing_overall: {
     before: ZERO_BREAKDOWN,
     same_phase: ZERO_BREAKDOWN,
@@ -62,6 +64,11 @@ const SEEDED_DRAFT: DraftStats = {
   pick_order_stats: [
     { pick_order: 1, games: 3, wins: 2, win_rate: 0.6667 },
     { pick_order: 2, games: 1, wins: 1, win_rate: 1 },
+  ],
+  weekday_win_rates: [{ bucket: 0, games: 2, wins: 1, win_rate: 0.5 }],
+  hour_win_rates: [
+    { bucket: 20, games: 2, wins: 2, win_rate: 1 },
+    { bucket: 21, games: 1, wins: 0, win_rate: 0 },
   ],
   timing_overall: {
     before: { games: 2, wins: 1, win_rate: 0.5 },

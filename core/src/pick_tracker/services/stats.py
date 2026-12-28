@@ -42,6 +42,7 @@ from pick_tracker.services.dto import (
     SwapLaneMatchReport,
     SwapLanePickImpact,
     SwapStats,
+    TimeBucketWinRateStat,
     TimelineMetric,
     TimelineParticipantSeries,
     TimingBreakdown,
@@ -431,15 +432,55 @@ class StatsService:
 
     # -- draft statistics ---------------------------------------------------
     def draft_stats(self) -> DraftStats:
-        """Win rates by final lane, pick order, counterpart timing and champion.
+        """Aggregate draft outcomes and play-time win rates.
 
-        Only matches with a known result (`player_win`) and the necessary
-        post-game/scoreboard data are counted. Absent data is omitted from the
-        denominator instead of being treated as a loss.
+        Every win-rate group requires a known match result. Draft and lane
+        metrics also require their respective post-game records. Play-time
+        buckets use the match start time converted to the computer's local
+        timezone; missing start times are excluded from those buckets.
         """
         session = self._session
         position_totals: dict[str, list[int]] = defaultdict(lambda: [0, 0])
         champion_totals: dict[int, list[int]] = defaultdict(lambda: [0, 0])
+        weekday_totals = [[0, 0] for _ in range(7)]
+        hour_totals = [[0, 0] for _ in range(24)]
+
+        # Match start timestamps are stored in UTC. Convert them to the
+        # computer's local timezone so the buckets match the player's routine.
+        for started_at, player_win in session.execute(
+            select(Match.started_at, Match.player_win).where(
+                Match.started_at.is_not(None),
+                Match.player_win.is_not(None),
+            )
+        ):
+            if started_at is None:
+                continue
+            local_start = started_at.astimezone()
+            for totals, bucket in (
+                (weekday_totals, local_start.weekday()),
+                (hour_totals, local_start.hour),
+            ):
+                totals[bucket][0] += 1
+                totals[bucket][1] += int(bool(player_win))
+
+        weekday_win_rates = [
+            TimeBucketWinRateStat(
+                bucket=bucket,
+                games=games,
+                wins=wins,
+                win_rate=rate(wins, games) if games else None,
+            )
+            for bucket, (games, wins) in enumerate(weekday_totals)
+        ]
+        hour_win_rates = [
+            TimeBucketWinRateStat(
+                bucket=bucket,
+                games=games,
+                wins=wins,
+                win_rate=rate(wins, games) if games else None,
+            )
+            for bucket, (games, wins) in enumerate(hour_totals)
+        ]
 
         snapshot_rows = session.execute(
             select(
@@ -871,6 +912,8 @@ class StatsService:
         return DraftStats(
             position_win_rates=position_win_rates,
             pick_order_stats=pick_order_stats,
+            weekday_win_rates=weekday_win_rates,
+            hour_win_rates=hour_win_rates,
             timing_overall=_timing_stats(timing_overall),
             timing_by_position=timing_by_position,
             champion_win_rates=champion_win_rates,

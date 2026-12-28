@@ -217,6 +217,13 @@ export interface PickOrderStat {
   win_rate: number
 }
 
+export interface TimeBucketWinRateStat {
+  bucket: number
+  games: number
+  wins: number
+  win_rate: number | null
+}
+
 export interface TimingBreakdown {
   games: number
   wins: number
@@ -324,6 +331,8 @@ export interface SwapLaneMatchReport {
 export interface DraftStats {
   position_win_rates: PositionWinRateStat[]
   pick_order_stats: PickOrderStat[]
+  weekday_win_rates: TimeBucketWinRateStat[]
+  hour_win_rates: TimeBucketWinRateStat[]
   timing_overall: PickTimingStats
   timing_by_position: PositionPickTimingStat[]
   champion_win_rates: ChampionWinRateStat[]
