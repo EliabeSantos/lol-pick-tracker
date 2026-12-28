@@ -91,11 +91,7 @@ button, a, summary { -webkit-tap-highlight-color: transparent; }
 .appbar { position: sticky; top: 0; z-index: 10; color: var(--paper); background: var(--ink-900); border-bottom: 1px solid rgba(189, 227, 208, 0.12); }
 .appbar__inner { width: min(1600px, calc(100% - 64px)); min-height: 76px; display: flex; align-items: stretch; gap: 30px; margin: 0 auto; }
 .appbar__brand { display: inline-flex; align-items: center; gap: 11px; flex: none; }
-.appbar__mark { width: 28px; height: 28px; display: inline-flex; align-items: end; gap: 3px; padding: 5px; background: var(--coral); }
-.appbar__mark i { width: 4px; display: block; background: var(--ink-950); }
-.appbar__mark i:nth-child(1) { height: 7px; }
-.appbar__mark i:nth-child(2) { height: 12px; }
-.appbar__mark i:nth-child(3) { height: 17px; }
+.appbar__mark { width: 28px; height: 28px; display: grid; place-items: center; color: var(--ink-950); background: var(--coral); }
 .appbar__wordmark { color: var(--paper); font: 700 16px/1 var(--font-display); letter-spacing: -0.045em; white-space: nowrap; }
 .appbar__wordmark span { color: #9ab4b3; font-weight: 500; }
 .appbar__nav { display: flex; align-items: stretch; gap: 4px; min-width: 0; }
@@ -386,7 +382,7 @@ button, a, summary { -webkit-tap-highlight-color: transparent; }
 .spinner { width: 15px; height: 15px; border: 2px solid var(--line-strong); border-top-color: var(--coral); border-radius: 50%; animation: spin 750ms linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .empty-state { padding: 30px 18px; border: 1px dashed var(--line-strong); text-align: center; }
-.empty-state__icon { display: none; }
+.empty-state__icon { display: flex; justify-content: center; margin-bottom: 10px; color: var(--mint-deep); }
 .empty-state__title { margin: 0; color: var(--paper); font: 600 15px var(--font-display); }
 .empty-state__description { max-width: 60ch; margin: 6px auto 0; color: var(--muted); font-size: 11px; }
 .error-state { display: flex; flex-direction: column; align-items: flex-start; gap: 9px; padding: 15px 16px; border: 1px solid rgba(255, 112, 88, 0.33); color: var(--paper); background: rgba(255, 112, 88, 0.055); }
