@@ -238,8 +238,9 @@ describe('SwapStatsPage', () => {
     render(<SwapStatsPage />)
 
     expect(await screen.findByTestId('stat-Accepted')).toHaveTextContent('6')
-    const table = await screen.findByRole('table')
-    const cells = within(table).getAllByRole('row')[1]
+    const positionsRegion = screen.getByRole('region', { name: 'Position-based statistics' })
+    const table = await within(positionsRegion).findByRole('table')
+    const cells = within(table).getByRole('row', { name: /Top/ })
     expect(within(cells).getByText('Top')).toBeInTheDocument()
     expect(within(cells).getByText('5')).toBeInTheDocument()
     expect(within(cells).getByText('80.0%')).toBeInTheDocument()
@@ -256,35 +257,31 @@ describe('SwapStatsPage', () => {
     render(<SwapStatsPage />)
 
     const laneRegion = await screen.findByRole('region', { name: 'Win rate by final lane' })
-    const supportLaneChartLabel = within(laneRegion)
-      .getAllByText('Support')
-      .find((label) => label.closest('.bar-row'))
-    expect(supportLaneChartLabel).toBeDefined()
-    const supportLaneChartRow = supportLaneChartLabel!.closest<HTMLDivElement>('.bar-row')!
+    const laneTable = within(laneRegion).getByRole('table')
+    const supportLaneChartRow = within(laneTable).getByRole('row', { name: /Support/ })
     expect(within(supportLaneChartRow).getByText('4 games')).toBeInTheDocument()
     expect(within(supportLaneChartRow).getByText('75.0%')).toBeInTheDocument()
 
     const orderRegion = screen.getByRole('region', { name: 'Win rate by pick order' })
-    const firstPickChartLabel = within(orderRegion)
-      .getAllByText('Pick 1')
-      .find((label) => label.closest('.bar-row'))
-    expect(firstPickChartLabel).toBeDefined()
-    const firstPickChartRow = firstPickChartLabel!.closest<HTMLDivElement>('.bar-row')!
+    const orderTable = within(orderRegion).getByRole('table')
+    const firstPickChartRow = within(orderTable).getByRole('row', { name: /Pick 1/ })
     expect(within(firstPickChartRow).getByText('3 games')).toBeInTheDocument()
     expect(within(firstPickChartRow).getByText('66.7%')).toBeInTheDocument()
 
     const timingRegion = screen.getByRole('region', { name: 'Pick timing vs enemy same lane' })
     expect(within(timingRegion).getByText('Picked before counterpart')).toBeInTheDocument()
     expect(within(timingRegion).getByText('Picked after counterpart')).toBeInTheDocument()
-    const supportTimingRow = within(timingRegion).getByText('Support').closest('tr')
-    expect(supportTimingRow).not.toBeNull()
-    expect(within(supportTimingRow!).getByText('50.0%')).toBeInTheDocument()
-    expect(within(supportTimingRow!).getByText('100.0%')).toBeInTheDocument()
-    expect(within(supportTimingRow!).getByText('0.0%')).toBeInTheDocument()
-    expect(within(supportTimingRow!).getByText('2 games')).toBeInTheDocument()
+    const timingTables = within(timingRegion).getAllByRole('table')
+    const supportBeforeRow = within(timingTables[1]).getByRole('row', { name: /Support: Picked before counterpart/ })
+    const supportSameRow = within(timingTables[1]).getByRole('row', { name: /Support: Same phase/ })
+    const supportAfterRow = within(timingTables[1]).getByRole('row', { name: /Support: Picked after counterpart/ })
+    expect(within(supportBeforeRow).getByText('50.0%')).toBeInTheDocument()
+    expect(within(supportBeforeRow).getByText('2 games')).toBeInTheDocument()
+    expect(within(supportSameRow).getByText('100.0%')).toBeInTheDocument()
+    expect(within(supportAfterRow).getByText('0.0%')).toBeInTheDocument()
 
     const championRegion = screen.getByRole('region', { name: 'Your results by champion' })
-    expect(within(championRegion).getByText('75.0%')).toBeInTheDocument()
+    expect(within(championRegion).getByRole('row', { name: /75.0%/ })).toBeInTheDocument()
   })
 
   it('shows an error state when the core fails', async () => {

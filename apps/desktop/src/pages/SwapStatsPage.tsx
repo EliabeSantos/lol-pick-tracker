@@ -5,85 +5,23 @@ import type {
   SwapLanePickImpact,
   SwapLaneMatchReport,
   SwapStats,
-  TimingBreakdown,
 } from '../types/core'
 import { formatNumber, formatPercent, formatPosition } from '../utils/format'
 import ChampionLabel from '../components/ChampionLabel'
+import { championInfo, useGameData } from '../services/gameData'
 import EmptyState from '../components/EmptyState'
 import ErrorState from '../components/ErrorState'
 import LoadingState from '../components/LoadingState'
 import StatCard from '../components/StatCard'
+import {
+  CheckpointLineChart,
+  ConfidenceIntervalChart,
+  GroupedRateChart,
+  LineRateChart,
+  RequestMixChart,
+  VerticalRateChart,
+} from '../components/StatisticsCharts'
 import { t, type TranslationKey } from '../i18n'
-
-interface RateRow {
-  label: string
-  value: number | null
-  games: number
-  tone?: '' | 'positive' | 'negative'
-}
-
-function RateBars({ rows }: { rows: RateRow[] }) {
-  return (
-    <div className="bar-list">
-      {rows.map((row) => (
-        <div className="bar-row" key={row.label}>
-          <span className="bar-row__label">
-            <span>{row.label}</span>
-            <small>{gamesLabel(row.games)}</small>
-          </span>
-          <div className="bar-row__track">
-            <div
-              className={`bar-row__fill${row.tone ? ` bar-row__fill--${row.tone}` : ''}`}
-              style={{ width: `${Math.round((row.value ?? 0) * 100)}%` }}
-            />
-          </div>
-          <span className="bar-row__value">{row.value === null ? '—' : formatPercent(row.value)}</span>
-        </div>
-      ))}
-    </div>
-  )
-}
-
-function WinRateBars({ stats }: { stats: SwapStats }) {
-  return (
-    <RateBars
-      rows={[
-        {
-          label: t('swaps.whenAccepted'),
-          value: stats.known_results_when_accepted ? stats.win_rate_when_accepted : null,
-          games: stats.known_results_when_accepted,
-          tone: 'positive',
-        },
-        {
-          label: t('swaps.whenRejected'),
-          value: stats.known_results_when_rejected ? stats.win_rate_when_rejected : null,
-          games: stats.known_results_when_rejected,
-          tone: 'negative',
-        },
-        {
-          label: t('swaps.noRequests'),
-          value: stats.known_results_without_requests ? stats.win_rate_without_requests : null,
-          games: stats.known_results_without_requests,
-          tone: '',
-        },
-      ]}
-    />
-  )
-}
-
-function gamesLabel(games: number): string {
-  return `${games} ${t(games === 1 ? 'common.game' : 'common.games')}`
-}
-
-function TimingCell({ breakdown }: { breakdown: TimingBreakdown }) {
-  if (breakdown.games === 0) return <span className="cell-placeholder">—</span>
-  return (
-    <span className="timing-cell">
-      <strong>{formatPercent(breakdown.win_rate)}</strong>
-      <small>{gamesLabel(breakdown.games)}</small>
-    </span>
-  )
-}
 
 function LaneImpactCell({ value, samples }: { value: number | null; samples: number }) {
   if (value === null) return <span className="cell-placeholder">—</span>
@@ -120,43 +58,6 @@ function LaneGoldLeadCell({ item }: { item: SwapLanePickImpact }) {
   )
 }
 
-function ChampionHistoryRow({ item }: { item: DraftStats['champion_win_rates'][number] }) {
-  const intervalStart = Math.round(item.win_rate_ci_low * 100)
-  const intervalWidth = Math.max(0, Math.round((item.win_rate_ci_high - item.win_rate_ci_low) * 100))
-  const record = t('stats.championRecord', {
-    wins: item.wins,
-    losses: item.games - item.wins,
-  })
-
-  return (
-    <li className="champion-history-row">
-      <div className="champion-history-row__identity">
-        <ChampionLabel id={item.champion_id} />
-        <span>{gamesLabel(item.games)}</span>
-      </div>
-      <div className="champion-history-row__result">
-        <div>
-          <strong>{formatPercent(item.win_rate)}</strong>
-          <span>{record}</span>
-        </div>
-        <div className="champion-history-row__track" aria-hidden="true">
-          <span
-            className="champion-history-row__interval"
-            style={{ left: `${intervalStart}%`, width: `${intervalWidth}%` }}
-          />
-          <span className="champion-history-row__point" style={{ left: `${item.win_rate * 100}%` }} />
-        </div>
-        <small>
-          {t('stats.confidenceRange', {
-            low: formatPercent(item.win_rate_ci_low),
-            high: formatPercent(item.win_rate_ci_high),
-          })}
-        </small>
-      </div>
-    </li>
-  )
-}
-
 const SWAP_PICK_TIMING_KEYS: Record<SwapLanePickImpact['timing'], TranslationKey> = {
   ally_after: 'stats.allyAfterEnemy',
   same_phase: 'stats.samePhase',
@@ -188,6 +89,57 @@ const WEEKDAY_LABEL_KEYS: Record<number, TranslationKey> = {
 
 function hourLabel(hour: number): string {
   return `${String(hour).padStart(2, '0')}:00`
+}
+
+function checkpointAverages(
+  matches: SwapLaneMatchReport[],
+  metric: 'gold' | 'cs' | 'xp',
+) {
+  return ([10, 15, 20] as const).map((minute) => {
+    const valueFor = (row: SwapLaneMatchReport) => {
+      if (metric === 'gold') return minute === 10 ? row.gold_diff_10 : minute === 15 ? row.gold_diff_15 : row.gold_diff_20
+      if (metric === 'cs') return minute === 10 ? row.cs_diff_10 : minute === 15 ? row.cs_diff_15 : row.cs_diff_20
+      return minute === 10 ? row.xp_diff_10 : minute === 15 ? row.xp_diff_15 : row.xp_diff_20
+    }
+    const averageFor = (outcome: 'accepted' | 'rejected') => {
+      const values = matches
+        .filter((row) => row.swap_outcome === outcome)
+        .map(valueFor)
+        .filter((value): value is number => value !== null && Number.isFinite(value))
+      return {
+        value: values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null,
+        samples: values.length,
+      }
+    }
+    const accepted = averageFor('accepted')
+    const rejected = averageFor('rejected')
+    return {
+      minute,
+      accepted: accepted.value,
+      acceptedSamples: accepted.samples,
+      rejected: rejected.value,
+      rejectedSamples: rejected.samples,
+    }
+  })
+}
+
+function ChampionRateChart({ rows }: { rows: DraftStats['champion_win_rates'] }) {
+  useGameData()
+  return (
+    <ConfidenceIntervalChart
+      label={t('stats.championWinRates')}
+      rows={[...rows]
+        .sort((left, right) => right.games - left.games || left.champion_id - right.champion_id)
+        .slice(0, 12)
+        .map((item) => ({
+          label: championInfo(item.champion_id)?.name ?? `#${item.champion_id}`,
+          value: item.win_rate,
+          low: item.win_rate_ci_low,
+          high: item.win_rate_ci_high,
+          games: item.games,
+        }))}
+    />
+  )
 }
 
 function queueLabel(queueId: number | null): string {
@@ -289,7 +241,9 @@ function DraftStatistics({ draft }: { draft: DraftStats }) {
           <div className="play-time-charts">
             <section aria-label={t('stats.weekdayWinRate')}>
               <h3 className="panel__subtitle">{t('stats.weekdayWinRate')}</h3>
-              <RateBars
+              <VerticalRateChart
+                label={t('stats.weekdayWinRate')}
+                categoryLabel={t('stats.weekdayWinRate')}
                 rows={draft.weekday_win_rates.map((item) => ({
                   label: t(WEEKDAY_LABEL_KEYS[item.bucket]),
                   value: item.win_rate,
@@ -299,7 +253,9 @@ function DraftStatistics({ draft }: { draft: DraftStats }) {
             </section>
             <section aria-label={t('stats.hourWinRate')}>
               <h3 className="panel__subtitle">{t('stats.hourWinRate')}</h3>
-              <RateBars
+              <LineRateChart
+                label={t('stats.hourWinRate')}
+                categoryLabel={t('stats.hourWinRate')}
                 rows={draft.hour_win_rates.map((item) => ({
                   label: hourLabel(item.bucket),
                   value: item.win_rate,
@@ -313,125 +269,87 @@ function DraftStatistics({ draft }: { draft: DraftStats }) {
 
       {draft.position_win_rates.length > 0 ? (
         <section className="panel draft-stats__position" aria-label={t('stats.positionWinRates')}>
-          <h2 className="panel__title">{t('stats.positionWinRates')}</h2>
-          <RateBars
+          <div className="stats-panel-heading">
+            <h2 className="panel__title">{t('stats.positionWinRates')}</h2>
+            <span>{t('stats.positionWinRatesNote')}</span>
+          </div>
+          <VerticalRateChart
+            label={t('stats.positionWinRates')}
+            categoryLabel={t('stats.position')}
             rows={draft.position_win_rates.map((item) => ({
               label: formatPosition(item.position),
               value: item.win_rate,
               games: item.games,
             }))}
           />
-          <div className="visually-hidden">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th scope="col">{t('stats.position')}</th>
-                  <th scope="col">{t('stats.games')}</th>
-                  <th scope="col">{t('stats.winRate')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {draft.position_win_rates.map((item) => (
-                  <tr key={item.position}>
-                    <td>{formatPosition(item.position)}</td>
-                    <td>{item.games}</td>
-                    <td>{formatPercent(item.win_rate)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="panel__note">{t('stats.positionWinRatesNote')}</p>
         </section>
       ) : null}
 
       {draft.pick_order_stats.length > 0 ? (
         <section className="panel draft-stats__pick-order" aria-label={t('stats.pickOrder')}>
-          <h2 className="panel__title">{t('stats.pickOrder')}</h2>
-          <RateBars
+          <div className="stats-panel-heading">
+            <h2 className="panel__title">{t('stats.pickOrder')}</h2>
+            <span>{t('stats.pickOrderNote')}</span>
+          </div>
+          <LineRateChart
+            label={t('stats.pickOrder')}
+            categoryLabel={t('stats.pickOrderColumn')}
             rows={draft.pick_order_stats.map((item) => ({
               label: t('stats.pickOrderValue', { n: item.pick_order }),
               value: item.win_rate,
               games: item.games,
             }))}
           />
-          <div className="visually-hidden">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th scope="col">{t('stats.pickOrderColumn')}</th>
-                  <th scope="col">{t('stats.games')}</th>
-                  <th scope="col">{t('stats.winRate')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {draft.pick_order_stats.map((item) => (
-                  <tr key={item.pick_order}>
-                    <td>{t('stats.pickOrderValue', { n: item.pick_order })}</td>
-                    <td>{item.games}</td>
-                    <td>{formatPercent(item.win_rate)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="panel__note">{t('stats.pickOrderNote')}</p>
         </section>
       ) : null}
 
       {timingGames > 0 ? (
         <section className="panel draft-stats__pick-timing" aria-label={t('stats.pickTiming')}>
           <h2 className="panel__title">{t('stats.pickTiming')}</h2>
-          <h3 className="panel__subtitle">{t('stats.timingOverall')}</h3>
-          <RateBars
-            rows={[
-              {
-                label: t('stats.beforeEnemy'),
-                value: draft.timing_overall.before.games ? draft.timing_overall.before.win_rate : null,
-                games: draft.timing_overall.before.games,
-              },
-              {
-                label: t('stats.samePhase'),
-                value: draft.timing_overall.same_phase.games ? draft.timing_overall.same_phase.win_rate : null,
-                games: draft.timing_overall.same_phase.games,
-              },
-              {
-                label: t('stats.afterEnemy'),
-                value: draft.timing_overall.after.games ? draft.timing_overall.after.win_rate : null,
-                games: draft.timing_overall.after.games,
-              },
-            ]}
-          />
-          {draft.timing_by_position.length > 0 ? (
-            <div className="table-wrap timing-table">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th scope="col">{t('stats.position')}</th>
-                    <th scope="col">{t('stats.before')}</th>
-                    <th scope="col">{t('stats.samePhase')}</th>
-                    <th scope="col">{t('stats.after')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {draft.timing_by_position.map((item) => (
-                    <tr key={item.position}>
-                      <td>{formatPosition(item.position)}</td>
-                      <td>
-                        <TimingCell breakdown={item.before} />
-                      </td>
-                      <td>
-                        <TimingCell breakdown={item.same_phase} />
-                      </td>
-                      <td>
-                        <TimingCell breakdown={item.after} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
+          <div className="timing-chart-grid">
+            <section aria-label={t('stats.timingOverall')}>
+              <h3 className="panel__subtitle">{t('stats.timingOverall')}</h3>
+              <VerticalRateChart
+                label={t('stats.timingOverall')}
+                categoryLabel={t('stats.pickTiming')}
+                rows={[
+                  { label: t('stats.beforeEnemy'), value: draft.timing_overall.before.games ? draft.timing_overall.before.win_rate : null, games: draft.timing_overall.before.games },
+                  { label: t('stats.samePhase'), value: draft.timing_overall.same_phase.games ? draft.timing_overall.same_phase.win_rate : null, games: draft.timing_overall.same_phase.games },
+                  { label: t('stats.afterEnemy'), value: draft.timing_overall.after.games ? draft.timing_overall.after.win_rate : null, games: draft.timing_overall.after.games },
+                ]}
+              />
+            </section>
+            {draft.timing_by_position.length > 0 ? (
+              <section aria-label={t('stats.pickTiming')}>
+                <h3 className="panel__subtitle">{t('stats.position')}</h3>
+                <GroupedRateChart
+                  label={t('stats.pickTiming')}
+                  categoryLabel={t('stats.position')}
+                  categories={draft.timing_by_position.map((item) => formatPosition(item.position))}
+                  series={[
+                    {
+                      key: 'before',
+                      label: t('stats.beforeEnemy'),
+                      color: 'mint',
+                      values: draft.timing_by_position.map((item) => ({ label: formatPosition(item.position), value: item.before.games ? item.before.win_rate : null, games: item.before.games })),
+                    },
+                    {
+                      key: 'same-phase',
+                      label: t('stats.samePhase'),
+                      color: 'amber',
+                      values: draft.timing_by_position.map((item) => ({ label: formatPosition(item.position), value: item.same_phase.games ? item.same_phase.win_rate : null, games: item.same_phase.games })),
+                    },
+                    {
+                      key: 'after',
+                      label: t('stats.afterEnemy'),
+                      color: 'coral',
+                      values: draft.timing_by_position.map((item) => ({ label: formatPosition(item.position), value: item.after.games ? item.after.win_rate : null, games: item.after.games })),
+                    },
+                  ]}
+                />
+              </section>
+            ) : null}
+          </div>
           <p className="panel__note">{t('stats.pickTimingNote')}</p>
         </section>
       ) : null}
@@ -457,7 +375,38 @@ function DraftStatistics({ draft }: { draft: DraftStats }) {
               rejectedPair: draft.swap_lane_coverage.rejected_with_resolved_lane_pair,
             })}
           </p>
-          <div className="table-wrap">
+          <div className="lane-impact-charts">
+            <section aria-label={t('review.metricGold')}>
+              <h3 className="panel__subtitle">{t('review.metricGold')}</h3>
+              <CheckpointLineChart
+                label={t('review.metricGold')}
+                points={checkpointAverages(draft.swap_lane_matches, 'gold')}
+                formatValue={(value) => `${value > 0 ? '+' : ''}${formatNumber(value)}`}
+                unitLabel={t('review.metricGold')}
+              />
+            </section>
+            <section aria-label={t('review.metricCs')}>
+              <h3 className="panel__subtitle">{t('review.metricCs')}</h3>
+              <CheckpointLineChart
+                label={t('review.metricCs')}
+                points={checkpointAverages(draft.swap_lane_matches, 'cs')}
+                formatValue={(value) => `${value > 0 ? '+' : ''}${formatNumber(value)}`}
+                unitLabel={t('review.metricCs')}
+              />
+            </section>
+            <section aria-label={t('review.metricXp')}>
+              <h3 className="panel__subtitle">{t('review.metricXp')}</h3>
+              <CheckpointLineChart
+                label={t('review.metricXp')}
+                points={checkpointAverages(draft.swap_lane_matches, 'xp')}
+                formatValue={(value) => `${value > 0 ? '+' : ''}${formatNumber(value)}`}
+                unitLabel={t('review.metricXp')}
+              />
+            </section>
+          </div>
+          <details className="stats-details">
+            <summary>{t('stats.detailedBreakdown')}</summary>
+            <div className="table-wrap">
             <table className="data-table">
               <thead>
                 <tr>
@@ -515,18 +464,45 @@ function DraftStatistics({ draft }: { draft: DraftStats }) {
                 ))}
               </tbody>
             </table>
-          </div>
+            </div>
+          </details>
         </section>
       ) : null}
 
       {draft.champion_win_rates.length > 0 ? (
         <section className="panel draft-stats__champions" aria-label={t('stats.championWinRates')}>
-          <h2 className="panel__title">{t('stats.championWinRates')}</h2>
-          <ul className="champion-history-list">
-            {draft.champion_win_rates.map((item) => (
-              <ChampionHistoryRow key={item.champion_id} item={item} />
-            ))}
-          </ul>
+          <div className="stats-panel-heading">
+            <h2 className="panel__title">{t('stats.championWinRates')}</h2>
+            <span>{t('stats.championChartScope')}</span>
+          </div>
+          <ChampionRateChart rows={draft.champion_win_rates} />
+          <details className="stats-details">
+            <summary>{t('stats.openDetailedData')}</summary>
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th scope="col">{t('stats.championWinRates')}</th>
+                    <th scope="col">{t('stats.games')}</th>
+                    <th scope="col">{t('stats.championRecordHeader')}</th>
+                    <th scope="col">{t('stats.winRate')}</th>
+                    <th scope="col">{t('stats.confidenceInterval')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {draft.champion_win_rates.map((item) => (
+                    <tr key={item.champion_id}>
+                      <td><ChampionLabel id={item.champion_id} /></td>
+                      <td>{item.games}</td>
+                      <td>{t('stats.championRecord', { wins: item.wins, losses: item.games - item.wins })}</td>
+                      <td>{formatPercent(item.win_rate)}</td>
+                      <td>{t('stats.confidenceRange', { low: formatPercent(item.win_rate_ci_low), high: formatPercent(item.win_rate_ci_high) })}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
           <p className="panel__note">{t('stats.championWinRatesNote')}</p>
         </section>
       ) : null}
@@ -564,13 +540,27 @@ export default function SwapStatsPage() {
         {!stats && !swapQuery.loading && !swapQuery.error ? <EmptyState title={t('common.noDataTitle')} description={t('common.noDataDescription')} /> : null}
         {stats ? (
           <>
-            <div className="stat-grid stats-request-grid" aria-label={t('swaps.requestTotals')}>
-              <StatCard label={t('swaps.totalRequests')} value={String(stats.total_requests)} />
-              <StatCard label={t('common.accepted')} value={String(stats.accepted)} tone="positive" />
-              <StatCard label={t('common.rejected')} value={String(stats.rejected)} tone="negative" />
-              <StatCard label={t('swaps.unknownOutcomes')} value={String(stats.unknown)} tone={stats.unknown > 0 ? 'muted' : 'default'} />
+            <div className="stats-outcome-layout">
+              <div className="stats-outcome-layout__chart">
+                {stats.known_results_when_accepted + stats.known_results_when_rejected + stats.known_results_without_requests > 0 ? (
+                  <VerticalRateChart
+                    label={t('swaps.winRateOutcome')}
+                    categoryLabel={t('swaps.winRateOutcome')}
+                    rows={[
+                      { label: t('swaps.whenAccepted'), value: stats.known_results_when_accepted ? stats.win_rate_when_accepted : null, games: stats.known_results_when_accepted },
+                      { label: t('swaps.whenRejected'), value: stats.known_results_when_rejected ? stats.win_rate_when_rejected : null, games: stats.known_results_when_rejected },
+                      { label: t('swaps.noRequests'), value: stats.known_results_without_requests ? stats.win_rate_without_requests : null, games: stats.known_results_without_requests },
+                    ]}
+                  />
+                ) : <p className="stats-chart__empty">{t('common.noDataDescription')}</p>}
+              </div>
+              <div className="stat-grid stats-request-grid" aria-label={t('swaps.requestTotals')}>
+                <StatCard label={t('swaps.totalRequests')} value={String(stats.total_requests)} />
+                <StatCard label={t('common.accepted')} value={String(stats.accepted)} tone="positive" />
+                <StatCard label={t('common.rejected')} value={String(stats.rejected)} tone="negative" />
+                <StatCard label={t('swaps.unknownOutcomes')} value={String(stats.unknown)} tone={stats.unknown > 0 ? 'muted' : 'default'} />
+              </div>
             </div>
-            <WinRateBars stats={stats} />
             <p className="panel__note">
               {t('swaps.groupsDisjoint')}{' '}
               {t('swaps.withAccepted', { count: stats.matches_with_accepted })}{' '}
@@ -596,41 +586,52 @@ export default function SwapStatsPage() {
           <EmptyState title={t('swaps.emptyTitle')} description={t('swaps.emptyDescription')} />
         ) : null}
         {positions && positions.items.length > 0 ? (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th scope="col">{t('swaps.position')}</th>
-                  <th scope="col">{t('swaps.requests')}</th>
-                  <th scope="col">{t('common.accepted')}</th>
-                  <th scope="col">{t('common.rejected')}</th>
-                  <th scope="col">{t('swaps.unknownOutcomes')}</th>
-                  <th scope="col">{t('swaps.acceptanceRate')}</th>
-                  <th scope="col">{t('stats.knownResults')}</th>
-                  <th scope="col">{t('swaps.winRateAccepted')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {positions.items.map((item) => (
-                  <tr key={item.position ?? 'unknown'}>
-                    <td>{formatPosition(item.position)}</td>
-                    <td>{item.requests}</td>
-                    <td>{item.accepted}</td>
-                    <td>{item.rejected}</td>
-                    <td>{item.unknown}</td>
-                    <td>{formatPercent(item.acceptance_rate)}</td>
-                    <td>{item.known_results_when_accepted}</td>
-                    <td>
-                      <span className="timing-cell">
-                        <strong>{item.known_results_when_accepted ? formatPercent(item.win_rate_when_accepted) : '—'}</strong>
-                        <small>{gamesLabel(item.known_results_when_accepted)}</small>
-                      </span>
-                    </td>
+          <RequestMixChart
+            label={t('swaps.positionStatistics')}
+            segmentLabels={[t('common.accepted'), t('common.rejected'), t('swaps.unknownOutcomes')]}
+            rows={positions.items.map((item) => ({
+              label: formatPosition(item.position),
+              accepted: item.accepted,
+              rejected: item.rejected,
+              unknown: item.unknown,
+              acceptanceRate: item.acceptance_rate,
+              winRate: item.known_results_when_accepted ? item.win_rate_when_accepted : null,
+              games: item.known_results_when_accepted,
+            }))}
+          />
+          <details className="stats-details">
+            <summary>{t('stats.openDetailedData')}</summary>
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th scope="col">{t('swaps.position')}</th>
+                    <th scope="col">{t('swaps.requests')}</th>
+                    <th scope="col">{t('common.accepted')}</th>
+                    <th scope="col">{t('common.rejected')}</th>
+                    <th scope="col">{t('swaps.unknownOutcomes')}</th>
+                    <th scope="col">{t('swaps.acceptanceRate')}</th>
+                    <th scope="col">{t('stats.knownResults')}</th>
+                    <th scope="col">{t('swaps.winRateAccepted')}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {positions.items.map((item) => (
+                    <tr key={item.position ?? 'unknown'}>
+                      <td>{formatPosition(item.position)}</td>
+                      <td>{item.requests}</td>
+                      <td>{item.accepted}</td>
+                      <td>{item.rejected}</td>
+                      <td>{item.unknown}</td>
+                      <td>{formatPercent(item.acceptance_rate)}</td>
+                      <td>{item.known_results_when_accepted}</td>
+                      <td>{item.known_results_when_accepted ? formatPercent(item.win_rate_when_accepted) : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
         ) : null}
       </section>
 
