@@ -269,10 +269,7 @@ function DraftStatistics({ draft }: { draft: DraftStats }) {
 
       {draft.position_win_rates.length > 0 ? (
         <section className="panel draft-stats__position" aria-label={t('stats.positionWinRates')}>
-          <div className="stats-panel-heading">
-            <h2 className="panel__title">{t('stats.positionWinRates')}</h2>
-            <span>{t('stats.positionWinRatesNote')}</span>
-          </div>
+          <h2 className="panel__title">{t('stats.positionWinRates')}</h2>
           <VerticalRateChart
             label={t('stats.positionWinRates')}
             categoryLabel={t('stats.position')}
@@ -282,15 +279,13 @@ function DraftStatistics({ draft }: { draft: DraftStats }) {
               games: item.games,
             }))}
           />
+          <p className="panel__note">{t('stats.positionWinRatesNote')}</p>
         </section>
       ) : null}
 
       {draft.pick_order_stats.length > 0 ? (
         <section className="panel draft-stats__pick-order" aria-label={t('stats.pickOrder')}>
-          <div className="stats-panel-heading">
-            <h2 className="panel__title">{t('stats.pickOrder')}</h2>
-            <span>{t('stats.pickOrderNote')}</span>
-          </div>
+          <h2 className="panel__title">{t('stats.pickOrder')}</h2>
           <LineRateChart
             label={t('stats.pickOrder')}
             categoryLabel={t('stats.pickOrderColumn')}
@@ -300,6 +295,7 @@ function DraftStatistics({ draft }: { draft: DraftStats }) {
               games: item.games,
             }))}
           />
+          <p className="panel__note">{t('stats.pickOrderNote')}</p>
         </section>
       ) : null}
 

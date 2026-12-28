@@ -112,7 +112,7 @@ button, a, summary { -webkit-tap-highlight-color: transparent; }
 .page__source-status { border-color: rgba(189, 227, 208, 0.24); color: var(--mint); }
 
 .panel { min-width: 0; padding: 21px 23px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
-.panel__title { margin: 0 0 14px; color: var(--paper); font: 600 16px/1.3 var(--font-display); letter-spacing: -0.025em; }
+.panel__title { margin: 0 0 14px; color: var(--paper); font: 600 17px/1.25 var(--font-display); letter-spacing: -0.03em; }
 .panel__subtitle { margin: 17px 0 10px; color: #b5c9c5; font: 600 11px/1.4 var(--font-body); }
 .panel__note { margin: 13px 0 0; color: var(--muted-low); font-size: 11px; line-height: 1.55; }
 .section-heading { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 17px; }
@@ -249,14 +249,15 @@ button, a, summary { -webkit-tap-highlight-color: transparent; }
 .notice { margin: 0; padding: 11px 13px; border: 1px solid rgba(237, 196, 121, 0.36); color: var(--amber); background: rgba(237, 196, 121, 0.07); font-size: 11px; }
 
 /* Statistics are plotted as evidence first; tables remain available for exact inspection. */
-.stats-outcomes { padding: 22px 26px 18px; }
-.stats-outcome-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, 0.52fr); align-items: center; gap: 24px; margin-top: 12px; }
+.stats-outcomes { border-color: #31525a; }
+.stats-outcome-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, 0.52fr); align-items: center; gap: 24px; }
 .stats-outcome-layout__chart { min-width: 0; }
 .stats-request-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-self: stretch; margin: 0; border-top: 1px solid var(--line); }
-.stats-request-grid .stat-card { padding: 16px 13px; }
+.stats-request-grid .stat-card { justify-content: center; padding: 14px 13px; }
 .stats-request-grid .stat-card:nth-child(4n + 1) { border-left: 1px solid var(--line); }
 .stats-chart { min-width: 0; width: 100%; }
-.stats-chart__svg { display: block; width: 100%; height: auto; overflow: visible; }
+.stats-chart--scrollable { overflow-x: auto; overscroll-behavior-inline: contain; padding-bottom: 2px; scrollbar-color: var(--line-strong) var(--ink-900); scrollbar-width: thin; }
+.stats-chart__svg { display: block; max-width: none; height: auto; overflow: visible; }
 .stats-chart__axis line, .stats-chart__interval-grid { stroke: var(--line); stroke-width: 1; }
 .stats-chart__baseline { stroke: var(--line-strong) !important; stroke-width: 1.5 !important; }
 .stats-chart__axis text, .stats-chart__axis-label { fill: var(--muted); font: 10px var(--font-body); }
@@ -264,6 +265,7 @@ button, a, summary { -webkit-tap-highlight-color: transparent; }
 .stats-chart__value { fill: var(--paper); font: 600 10px var(--font-display); }
 .stats-chart__bar { opacity: 0.88; transition: opacity 130ms ease; }
 .stats-chart__bar:hover { opacity: 1; }
+.stats-chart__track { fill: rgba(238, 245, 241, 0.06); }
 .stats-chart__line { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .stats-chart__line--mint { stroke: var(--mint); }
 .stats-chart__line--coral { stroke: var(--coral); }
@@ -273,7 +275,9 @@ button, a, summary { -webkit-tap-highlight-color: transparent; }
 .stats-chart__point--coral { fill: var(--coral); }
 .stats-chart__point--amber { fill: var(--amber); }
 .stats-chart__point--missing { fill: var(--muted-low); }
-.stats-chart__legend { display: flex; flex-wrap: wrap; gap: 9px 18px; margin: 2px 0 2px 46px; color: #c5d4d0; font-size: 11px; }
+.stats-chart__legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 4px 0 2px 48px; color: #c5d4d0; font-size: 11px; }
+.stats-chart--request .stats-chart__legend { margin-left: 84px; }
+.stats-chart--request-compact .stats-chart__legend { margin-left: 62px; }
 .stats-chart__legend > span { display: inline-flex; align-items: center; gap: 7px; }
 .stats-chart__swatch { width: 9px; height: 9px; display: inline-block; border-radius: 50%; }
 .stats-chart__swatch--mint { background: var(--mint); }
@@ -287,9 +291,6 @@ button, a, summary { -webkit-tap-highlight-color: transparent; }
 .stats-chart__interval-point { fill: var(--paper); stroke: var(--mint-deep); stroke-width: 2.5; }
 .stats-chart__interval-sample { fill: var(--muted); font: 10px var(--font-body); }
 .stats-chart__zero { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 4 4; }
-.stats-chart--scrollable { overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-color: var(--line-strong) var(--ink-900); scrollbar-width: thin; }
-.stats-chart--scrollable .stats-chart__svg { min-width: 650px; }
-.stats-chart--scrollable .stats-chart__legend { min-width: 650px; }
 .stats-panel-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 18px; margin-bottom: 12px; }
 .stats-panel-heading .panel__title { margin: 0; }
 .stats-panel-heading > span { max-width: 60ch; color: var(--muted); font-size: 11px; text-align: right; }
@@ -302,14 +303,12 @@ button, a, summary { -webkit-tap-highlight-color: transparent; }
 .draft-stats__pick-order { order: 3; }
 .draft-stats__pick-timing { order: 4; }
 .draft-stats__champions { order: 5; }
-.play-time-charts { gap: 28px; margin-top: 12px; }
+.play-time-charts { gap: 28px; margin-top: 14px; }
 .play-time-charts > section, .timing-chart-grid > section, .lane-impact-charts > section { min-width: 0; }
-.timing-chart-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 20px; }
+.play-time-charts .panel__subtitle, .timing-chart-grid .panel__subtitle { margin-top: 0; }
+.timing-chart-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); align-items: start; gap: 24px; }
 .lane-impact-charts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 15px; }
-.lane-impact-charts .stats-chart { overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-color: var(--line-strong) var(--ink-900); scrollbar-width: thin; }
-.lane-impact-charts .stats-chart__svg { min-width: 590px; }
-.lane-impact-charts .stats-chart__legend { min-width: 590px; }
-.lane-impact-charts > section { min-width: 0; padding: 12px 10px 8px; border: 1px solid var(--line); background: rgba(16, 43, 50, 0.45); }
+.lane-impact-charts > section { min-width: 0; padding: 12px 12px 10px; border: 1px solid var(--line); background: rgba(16, 43, 50, 0.45); }
 .lane-impact-charts .panel__subtitle { margin: 0 0 7px; }
 .lane-impact-heading { margin-bottom: 5px; }
 .stats-details { margin-top: 18px; border-top: 1px solid var(--line); }
@@ -318,27 +317,26 @@ button, a, summary { -webkit-tap-highlight-color: transparent; }
 .stats-details[open] > .table-wrap { margin-top: 12px; }
 .stats-details:focus-visible > summary { outline: 2px solid var(--coral); outline-offset: 3px; }
 
-@media (max-width: 1360px) {
-  .lane-impact-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .lane-impact-charts > section:last-child { grid-column: 1 / -1; }
-}
 @media (max-width: 1050px) {
   .stats-outcome-layout { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .stats-request-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .timing-chart-grid { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .timing-chart-grid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+}
+@media (max-width: 860px) {
+  .draft-statistics { grid-template-columns: minmax(0, 1fr); }
+  .draft-statistics > .panel { grid-column: 1; }
+  .play-time-charts { grid-template-columns: minmax(0, 1fr); }
+  .lane-impact-charts { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 700px) {
   .stats-outcomes { padding: 16px; }
-  .draft-statistics { grid-template-columns: minmax(0, 1fr); }
-  .draft-statistics > .panel { grid-column: 1; }
   .stats-request-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stats-request-grid .stat-card { padding: 12px 9px; }
+  .stats-request-grid .stat-card:nth-child(4n + 1) { border-left: 0; }
+  .stats-request-grid .stat-card:nth-child(2n + 1) { border-left: 1px solid var(--line); }
   .stats-panel-heading { align-items: flex-start; flex-direction: column; gap: 4px; }
   .stats-panel-heading > span { text-align: left; }
-  .lane-impact-charts { grid-template-columns: minmax(0, 1fr); }
-  .lane-impact-charts > section:last-child { grid-column: auto; }
-  .play-time-charts { grid-template-columns: minmax(0, 1fr); gap: 14px; }
-  .stats-chart__legend { margin-left: 32px; }
+  .play-time-charts { gap: 14px; }
 }
 
 .review-dialog { position: fixed; inset: 0; width: min(1240px, calc(100vw - 38px)); max-width: none; max-height: calc(100dvh - 38px); margin: auto; padding: 0; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 4px; color: var(--paper); background: var(--ink-900); box-shadow: 0 24px 80px rgba(0, 0, 0, 0.65); }
