@@ -256,16 +256,22 @@ describe('SwapStatsPage', () => {
     render(<SwapStatsPage />)
 
     const laneRegion = await screen.findByRole('region', { name: 'Win rate by final lane' })
-    const supportLaneRow = within(laneRegion).getByText('Support').closest('tr')
-    expect(supportLaneRow).not.toBeNull()
-    expect(within(supportLaneRow!).getByText('4')).toBeInTheDocument()
-    expect(within(supportLaneRow!).getByText('75.0%')).toBeInTheDocument()
+    const supportLaneChartLabel = within(laneRegion)
+      .getAllByText('Support')
+      .find((label) => label.closest('.bar-row'))
+    expect(supportLaneChartLabel).toBeDefined()
+    const supportLaneChartRow = supportLaneChartLabel!.closest('.bar-row')!
+    expect(within(supportLaneChartRow).getByText('4 games')).toBeInTheDocument()
+    expect(within(supportLaneChartRow).getByText('75.0%')).toBeInTheDocument()
 
     const orderRegion = screen.getByRole('region', { name: 'Win rate by pick order' })
-    const firstPickRow = within(orderRegion).getByText('Pick 1').closest('tr')
-    expect(firstPickRow).not.toBeNull()
-    expect(within(firstPickRow!).getByText('3')).toBeInTheDocument()
-    expect(within(firstPickRow!).getByText('66.7%')).toBeInTheDocument()
+    const firstPickChartLabel = within(orderRegion)
+      .getAllByText('Pick 1')
+      .find((label) => label.closest('.bar-row'))
+    expect(firstPickChartLabel).toBeDefined()
+    const firstPickChartRow = firstPickChartLabel!.closest('.bar-row')!
+    expect(within(firstPickChartRow).getByText('3 games')).toBeInTheDocument()
+    expect(within(firstPickChartRow).getByText('66.7%')).toBeInTheDocument()
 
     const timingRegion = screen.getByRole('region', { name: 'Pick timing vs enemy same lane' })
     expect(within(timingRegion).getByText('Picked before counterpart')).toBeInTheDocument()
