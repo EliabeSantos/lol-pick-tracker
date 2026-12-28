@@ -260,7 +260,7 @@ describe('SwapStatsPage', () => {
       .getAllByText('Support')
       .find((label) => label.closest('.bar-row'))
     expect(supportLaneChartLabel).toBeDefined()
-    const supportLaneChartRow = supportLaneChartLabel!.closest('.bar-row')!
+    const supportLaneChartRow = supportLaneChartLabel!.closest<HTMLDivElement>('.bar-row')!
     expect(within(supportLaneChartRow).getByText('4 games')).toBeInTheDocument()
     expect(within(supportLaneChartRow).getByText('75.0%')).toBeInTheDocument()
 
@@ -269,7 +269,7 @@ describe('SwapStatsPage', () => {
       .getAllByText('Pick 1')
       .find((label) => label.closest('.bar-row'))
     expect(firstPickChartLabel).toBeDefined()
-    const firstPickChartRow = firstPickChartLabel!.closest('.bar-row')!
+    const firstPickChartRow = firstPickChartLabel!.closest<HTMLDivElement>('.bar-row')!
     expect(within(firstPickChartRow).getByText('3 games')).toBeInTheDocument()
     expect(within(firstPickChartRow).getByText('66.7%')).toBeInTheDocument()
 
