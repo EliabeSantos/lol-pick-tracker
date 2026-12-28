@@ -65,7 +65,6 @@ a:focus-visible, summary:focus-visible { outline: 3px solid var(--coral); outlin
 .proof-list { display: flex; flex-wrap: wrap; gap: 10px 18px; padding: 0; margin: 29px 0 0; list-style: none; color: #a9c0bf; font-size: 11px; }
 .proof-list li { display: inline-flex; align-items: center; gap: 6px; }
 .proof-list li span { color: var(--mint); font-size: 14px; font-weight: 700; }
-.hero-side-note { position: absolute; right: -37px; top: 50%; transform: translate(100%, -50%) rotate(90deg); transform-origin: left center; color: #789a99; font: 600 9px/1 var(--font-body); letter-spacing: .2em; }
 
 .analysis-board { position: relative; z-index: 1; padding: 22px 24px 17px; color: var(--ink); background: var(--paper); box-shadow: 17px 19px 0 rgba(4,18,21,.35); }
 .board-topline, .board-title-row, .board-bottom, .chart-heading, .chart-foot { display: flex; align-items: center; justify-content: space-between; gap: 15px; }
@@ -177,7 +176,7 @@ a:focus-visible, summary:focus-visible { outline: 3px solid var(--coral); outlin
 @media (max-width: 1050px) {
   .hero { grid-template-columns: .85fr 1.15fr; gap: 32px; }
   .hero h1 { font-size: clamp(48px, 6.5vw, 68px); }
-  .hero-side-note { display: none; }
+
   .main-nav { gap: 17px; }
   .workflow-layout { gap: 52px; }
   .faq-section { gap: 55px; }
